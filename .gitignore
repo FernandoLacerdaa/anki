@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.db
+*.sqlite3
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Docker
+docker-compose.override.yml
+
+# Android / Wear OS
+wearos/.gradle/
+wearos/.idea/
+wearos/local.properties
+wearos/*/build/
+wearos/build/
+wearos/.cxx/
+*.iml
+.gradle/
+
+# OS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
