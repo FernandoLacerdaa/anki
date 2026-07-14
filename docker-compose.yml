@@ -5,6 +5,8 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
     volumes:
       - ./backend:/app
       - anki-data:/app/data
@@ -13,11 +15,21 @@ services:
     depends_on:
       minio:
         condition: service_healthy
+    healthcheck:
+      # /ready (not /health): confirms the DB is actually reachable, not just that the process
+      # started — no curl in the base image, so this uses Python's stdlib instead.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   worker:
     build: ./backend
     env_file:
       - .env
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
     volumes:
       - ./backend:/app
       - anki-data:/app/data

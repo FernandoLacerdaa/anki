@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder mark, same as the Wear OS app's — swap for real app iconography later. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35,74 L54,34 L73,74 Z" />
+    <path
+        android:fillColor="#86B6EF"
+        android:pathData="M54,34 m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <path
+        android:fillColor="#86B6EF"
+        android:pathData="M35,74 m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <path
+        android:fillColor="#86B6EF"
+        android:pathData="M73,74 m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+</vector>

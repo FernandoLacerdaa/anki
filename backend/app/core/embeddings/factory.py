@@ -13,4 +13,9 @@ def get_embedding_client() -> EmbeddingClient:
 
         return SentenceTransformersEmbeddingClient(model_name=settings.embedding_model)
 
+    if settings.embedding_provider == "openai":
+        from app.core.embeddings.openai_client import OpenAIEmbeddingClient
+
+        return OpenAIEmbeddingClient(api_key=settings.openai_api_key, model_name=settings.embedding_model)
+
     raise ValueError(f"Unknown EMBEDDING_PROVIDER: {settings.embedding_provider}")

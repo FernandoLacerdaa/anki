@@ -1,4 +1,5 @@
 from app.db.models.concept import Concept, ConceptDimension, ConceptEdge, Misconception
+from app.db.models.connection_opportunity import ConnectionOpportunity
 from app.db.models.content_item import ContentItem
 from app.db.models.document import Document, DocumentChunk
 from app.db.models.notification import NotificationQueueItem
@@ -17,4 +18,5 @@ __all__ = [
     "ReviewState",
     "ReviewLog",
     "NotificationQueueItem",
+    "ConnectionOpportunity",
 ]

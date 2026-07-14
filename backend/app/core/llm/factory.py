@@ -23,4 +23,9 @@ def get_llm_client() -> LLMClient:
 
         return LocalLLMClient(base_url=settings.local_llm_base_url, default_model=settings.llm_model)
 
+    if settings.llm_provider == "mock":
+        from app.core.llm.mock_client import MockLLMClient
+
+        return MockLLMClient(default_model=settings.llm_model)
+
     raise ValueError(f"Unknown LLM_PROVIDER: {settings.llm_provider}")

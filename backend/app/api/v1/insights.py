@@ -1,0 +1,40 @@
+import json
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.db.models import Concept, ContentItem
+from app.dependencies import get_db
+from app.schemas.insight import InsightResponse
+
+router = APIRouter(prefix="/documents", tags=["insights"])
+
+
+@router.get("/{document_id}/insights", response_model=list[InsightResponse])
+async def list_document_insights(document_id: str, db: Session = Depends(get_db)) -> list[InsightResponse]:
+    concept_ids = [concept_id for (concept_id,) in db.query(Concept.id).filter(Concept.document_id == document_id).all()]
+    if not concept_ids:
+        return []
+
+    items = (
+        db.query(ContentItem)
+        .filter(ContentItem.content_type == "insight", ContentItem.concept_id.in_(concept_ids))
+        .all()
+    )
+
+    responses = []
+    for item in items:
+        payload = json.loads(item.payload)
+        concept = db.get(Concept, item.concept_id)
+        responses.append(
+            InsightResponse(
+                id=item.id,
+                concept_id=item.concept_id,
+                concept_name=concept.name if concept else "unknown",
+                title=payload["title"],
+                body=payload["body"],
+                grounding=item.grounding,
+                created_at=item.created_at,
+            )
+        )
+    return responses
