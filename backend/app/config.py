@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     # Notification scheduling.
     scheduler_interval_minutes: int = 20
 
+    # How many distinct teaching opportunities to pre-generate per ingested document (OPUS Task 3).
+    # Each one is a separate LLM call at ingestion time, so this is the main token-cost knob in the
+    # pipeline: it trades ingestion cost for a richer pool for the orchestrator and for Skip to
+    # draw on. 0 disables pre-generation entirely (Skip then generates on demand instead).
+    opportunities_per_document: int = 5
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -11,6 +11,7 @@ from app.db.models import Document, DocumentChunk
 from app.pipeline.chunking import chunk_pages
 from app.pipeline.cleaning import clean_pages
 from app.pipeline.extraction.dedup import ConceptResolver
+from app.pipeline.generation.opportunities import generate_document_opportunities
 from app.pipeline.generation.teacher_agent import generate_and_persist_insight
 from app.pipeline.graph_insertion import process_chunk
 from app.pipeline.parsing.factory import parse_document
@@ -74,6 +75,22 @@ async def _process_document_async(document_id: str) -> None:
         with timed_stage("teach", document_id=document_id):
             await generate_and_persist_insight(db, list(touched_concept_ids))
             db.commit()
+
+        # A document is a collection of teaching opportunities, not one insight (OPUS Task 3).
+        # Deliberately after the document is otherwise complete and separately guarded: this is
+        # the most expensive stage (one LLM call per opportunity), and a failure here must not
+        # discard the knowledge graph we just successfully built — the concepts, edges and the
+        # Step 3 insight are all still valid and useful without the pre-generated pool.
+        with timed_stage("opportunities", document_id=document_id) as log_opportunities:
+            try:
+                opportunities = await generate_document_opportunities(
+                    db, document.user_id, document.id, list(touched_concept_ids)
+                )
+                db.commit()
+                log_opportunities.info("opportunities.count", count=len(opportunities))
+            except Exception as exc:  # noqa: BLE001 - non-fatal enrichment, never fails the ingest
+                db.rollback()
+                log_opportunities.error("opportunities.failed", error=str(exc))
 
         document.status = "processed"
         document.processed_at = datetime.now(timezone.utc)

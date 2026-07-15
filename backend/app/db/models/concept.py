@@ -9,6 +9,13 @@ from app.db.base import Base
 
 
 class Concept(Base):
+    """A node in the knowledge graph.
+
+    `node_type` generalizes this table into the fuller ontology (formula, theorem, proof, …)
+    without a `knowledge_nodes` rewrite: every pre-existing row is a `concept`, which is also the
+    default, so every query written before this column existed keeps returning what it always did.
+    """
+
     __tablename__ = "concepts"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -16,6 +23,12 @@ class Concept(Base):
     document_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("documents.id"), nullable=True)
     name: Mapped[str] = mapped_column(String(512))
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # concept | formula | theorem | lemma | definition | proof | derivation |
+    # optimization_objective | algorithm  (see pipeline/extraction/schemas.py NODE_TYPES)
+    node_type: Mapped[str] = mapped_column(String(32), default="concept", server_default="concept", index=True)
+    # Verbatim notation for a mathematical node — the formula's actual statement, preserved as
+    # written rather than paraphrased into prose. NULL for ordinary prose concepts.
+    latex: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     # draft -> active -> merged -> archived
     status: Mapped[str] = mapped_column(String(32), default="active", index=True)
@@ -47,7 +60,9 @@ class ConceptEdge(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     from_concept_id: Mapped[str] = mapped_column(String(36), ForeignKey("concepts.id"), index=True)
     to_concept_id: Mapped[str] = mapped_column(String(36), ForeignKey("concepts.id"), index=True)
-    # prerequisite | generalizes | specializes | sibling | application | contrasts
+    # Conceptual: prerequisite | generalizes | specializes | sibling | application | contrasts
+    # Mathematical: derives_from | depends_on | special_case_of | equivalent_to |
+    #               introduces_assumption   (see pipeline/extraction/schemas.py RELATION_TYPES)
     relation_type: Mapped[str] = mapped_column(String(32), index=True)
     label: Mapped[str | None] = mapped_column(String(256), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

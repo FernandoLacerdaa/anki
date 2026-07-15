@@ -3,7 +3,7 @@ import json
 import structlog
 from sqlalchemy.orm import Session
 
-from app.db.models import ContentItem, NotificationQueueItem
+from app.db.models import Concept, ContentItem, NotificationQueueItem
 from app.pipeline.generation.adaptive_teacher import generate_teaching_response
 from app.pipeline.notification.reason import build_notification_reason
 from app.pipeline.orchestrator.orchestrator import select_next
@@ -26,9 +26,12 @@ async def generate_notification(db: Session, user_id: str) -> NotificationQueueI
         db, user_id, candidate.concept_id, candidate.content_type, decision
     )
 
+    concept = db.get(Concept, candidate.concept_id)
     content_item = ContentItem(
         concept_id=candidate.concept_id,
         content_type=candidate.content_type,
+        strategy=teaching_response.strategy,
+        document_id=concept.document_id if concept else None,
         payload=json.dumps({"headline": teaching_response.headline, "blocks": [b.model_dump() for b in teaching_response.blocks]}),
         grounding=teaching_response.grounding,
     )

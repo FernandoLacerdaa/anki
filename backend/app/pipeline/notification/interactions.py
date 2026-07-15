@@ -75,11 +75,20 @@ async def handle_interaction(db: Session, user_id: str, notification_id: str, in
     follow_up_id = None
     if interaction_type in FOLLOW_UP_CONTENT_TYPE:
         follow_up_content_type = FOLLOW_UP_CONTENT_TYPE[interaction_type] or content_item.content_type
-        teaching_response = await generate_teaching_response(db, user_id, content_item.concept_id, follow_up_content_type)
+        # "Teach me more" must not re-teach the same way it just did. Excluding the strategy the
+        # student is responding to is what makes the follow-up a genuine second pass rather than
+        # a paraphrase of the first — the same guarantee Skip makes, applied to the interaction
+        # that most obviously implies it.
+        exclude = {content_item.strategy} if content_item.strategy else None
+        teaching_response = await generate_teaching_response(
+            db, user_id, content_item.concept_id, follow_up_content_type, exclude_strategies=exclude
+        )
 
         follow_up_item = ContentItem(
             concept_id=content_item.concept_id,
             content_type=follow_up_content_type,
+            strategy=teaching_response.strategy,
+            document_id=content_item.document_id,
             payload=json.dumps({"headline": teaching_response.headline, "blocks": [b.model_dump() for b in teaching_response.blocks]}),
             grounding=teaching_response.grounding,
         )

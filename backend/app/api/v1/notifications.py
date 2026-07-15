@@ -8,7 +8,8 @@ from app.db.models import ContentItem, NotificationQueueItem
 from app.dependencies import get_db
 from app.pipeline.notification.engine import generate_notification
 from app.pipeline.notification.interactions import INTERACTION_TO_RESPONSE_TYPE, handle_interaction
-from app.schemas.notification import InteractionRequest, InteractionResponse, NotificationResponse
+from app.pipeline.notification.skip import skip_notification
+from app.schemas.notification import InteractionRequest, InteractionResponse, NotificationResponse, SkipResponse
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -24,6 +25,7 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
         headline=payload.get("headline", ""),
         blocks=payload.get("blocks", []),
         grounding=content_item.grounding,
+        strategy=content_item.strategy,
         reason=json.loads(notification.reason) if notification.reason else {},
         created_at=notification.created_at,
     )
@@ -57,6 +59,47 @@ async def get_notification(notification_id: str, db: Session = Depends(get_db)) 
     if notification is None:
         raise HTTPException(status_code=404, detail="Notification not found")
     return _to_response(db, notification)
+
+
+@router.post("/{notification_id}/skip", response_model=SkipResponse)
+async def skip(notification_id: str, db: Session = Depends(get_db)) -> SkipResponse:
+    """"Not this — teach me the same material a different way" (OPUS Task 4).
+
+    Distinct from `dismiss`: skipping is a request for another angle, not an exit. The next
+    explanation is guaranteed to come from a different teaching strategy (and, where one is
+    available, a different *family* of strategy), served from the document's pre-generated pool
+    when possible and generated on demand when not.
+    """
+    user = get_or_create_default_user(db)
+    previous = db.get(NotificationQueueItem, notification_id)
+    if previous is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    previous_item = db.get(ContentItem, previous.content_item_id)
+    previous_strategy = previous_item.strategy if previous_item else None
+
+    try:
+        follow_up = await skip_notification(db, user.id, notification_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if follow_up is None:
+        # Every angle this material supports has already been shown. Saying so is the honest
+        # answer; regenerating a near-duplicate to avoid an empty response would defeat Skip.
+        return SkipResponse(
+            notification_id=notification_id,
+            status="skipped",
+            exhausted=True,
+            previous_strategy=previous_strategy,
+        )
+
+    next_item = db.get(ContentItem, follow_up.content_item_id)
+    return SkipResponse(
+        notification_id=notification_id,
+        status="skipped",
+        next_notification_id=follow_up.id,
+        next_strategy=next_item.strategy if next_item else None,
+        previous_strategy=previous_strategy,
+    )
 
 
 @router.post("/{notification_id}/interact", response_model=InteractionResponse)

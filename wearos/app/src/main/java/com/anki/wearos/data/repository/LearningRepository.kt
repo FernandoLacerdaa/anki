@@ -5,6 +5,7 @@ import com.anki.wearos.data.api.dto.DashboardSummaryDto
 import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
+import com.anki.wearos.data.api.dto.SkipResponseDto
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,6 +25,8 @@ class LearningRepository @Inject constructor(
 
     suspend fun interact(notificationId: String, interactionType: String): InteractionResponseDto =
         api.interact(notificationId, InteractionRequestDto(interactionType))
+
+    suspend fun skip(notificationId: String): SkipResponseDto = api.skip(notificationId)
 
     suspend fun getDashboardSummary(): DashboardSummaryDto = api.getDashboardSummary()
 }

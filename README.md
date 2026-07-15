@@ -52,6 +52,13 @@ curl http://localhost:8000/api/v1/learning/candidates     # every eligible candi
 curl "http://localhost:8000/api/v1/learning/explanation?concept_id=<id>&content_type=recall"  # re-explain any specific eligible candidate
 ```
 
+Browse the teaching opportunities a document produced, and skip between them:
+
+```bash
+curl http://localhost:8000/api/v1/documents/<id>/opportunities   # every angle this document yields, with the strategy behind each
+curl -X POST http://localhost:8000/api/v1/notifications/<id>/skip # "not this — teach me the same material a different way"
+```
+
 Run the Connection Discovery Engine to find cross-document relationships the student hasn't noticed (discovers *opportunities*, never generates the lesson — that's still the Teacher Agent's job):
 
 ```bash
@@ -168,6 +175,85 @@ reflects what could actually be built and verified here versus what's a best-eff
 MVVM, Hilt DI, Retrofit, Repository pattern — for a tight vertical slice each (not all 9+ screens
 requested), with READMEs stating exactly what's real versus stubbed. Zero business logic on
 either client, matching every architectural decision from Steps 1-4.
+
+## Mathematical understanding & teaching strategies (OPUS)
+
+`OPUS.md` asked for one thing above all: make the system *mathematically aware*, and make it teach
+the same idea from genuinely different perspectives. Everything below is additive — no existing
+subsystem was redesigned, and the pre-OPUS schema, APIs and tests all still hold.
+
+**Mathematics is now first-class, starting in the pipeline rather than in the prompt.** The
+ingestion pipeline used to be actively hostile to it: `chunk_pages` joined every page on `" "`, so
+a display equation, a matrix, or a multi-line derivation was flattened into a run-on line *before
+the extractor ever saw it* — and the dehyphenation rule in `cleaning.py` silently rewrote a
+subtraction wrapped at the margin (`x -\ny`) into the single symbol `xy`. No prompt can recover
+information the pipeline already destroyed. `pipeline/math_notation.py` now detects notation
+deterministically (LaTeX delimiters, Unicode math from PDF text layers, OCR'd commands); cleaning
+masks math before any regex runs, and chunking packs *lines* rather than words and treats a
+contiguous math block as atomic — an oversized chunk costs tokens, a bisected derivation costs the
+meaning.
+
+- **Typed knowledge graph.** `concepts.node_type` generalizes the node table into the fuller
+  ontology (`formula`, `theorem`, `lemma`, `definition`, `proof`, `derivation`,
+  `optimization_objective`, `algorithm`) *without* a `knowledge_nodes` rewrite: every pre-existing
+  row is a `concept`, which is also the default. `concepts.latex` stores the notation verbatim, as
+  the source states it. Entity resolution is gated on matching `node_type` — "Bayes' Rule" and
+  "Proof of Bayes' Rule" sit far above the similarity threshold and would otherwise merge,
+  erasing the exact distinction the typed graph exists to draw.
+- **Mathematical relations.** `derives_from`, `depends_on`, `special_case_of`, `equivalent_to`,
+  `introduces_assumption` join the conceptual ones. These are what let the graph answer *why a
+  formula has its shape*, not merely what sits near it. On a real MLE lecture the pipeline
+  recovers the full chain: likelihood → log-likelihood → least-squares objective → normal
+  equations → OLS estimator, plus `introduces_assumption` → invertibility of XᵀX.
+
+**Teaching is now a decision, made before any content is generated.** `generation/strategies.py`
+holds 18 strategies across 7 *families* (intuitive, formal, concrete, motivational,
+reinterpretation, applied, critical), each declaring when it is coherent at all — a proof sketch
+aimed at a student who cannot yet recall the statement teaches nothing, and a derivation of a prose
+concept with no mathematics behind it is not a derivation. `generation/strategy_selector.py` then
+picks one *deterministically*, scoring node-type fit, student state, and — decisively — penalizing
+strategies and families already used on that concept.
+
+This is ordinary code, not an LLM call, and deliberately so: a model asked to "pick something
+different this time" has no reliable memory of what it already did, and will produce its third
+analogy in a row while sincerely believing it has varied. Same design as the Learning Orchestrator:
+named components, no hidden weights, an explanation that is pure serialization of the score.
+
+- **A document is a collection, not one insight** (`generation/opportunities.py`): ingestion now
+  pre-generates `OPPORTUNITIES_PER_DOCUMENT` (default 5) deliberately-different opportunities,
+  round-robin across the document's highest-degree concepts, excluding strategies already used
+  elsewhere in the same document. `GET /documents/{id}/opportunities` exposes the pool.
+- **Skip** (`POST /notifications/{id}/skip`) serves the most-different unserved opportunity from
+  that pool — no LLM call, so it's instant — and only generates on demand once the pool is spent.
+  On real data: `engineering_application → analogy → hidden_assumption → historical_motivation`,
+  four strategies across four families. When every angle really is exhausted it says so, rather
+  than rewording an explanation to avoid an empty answer.
+- **Math micro-lessons** (OPUS Task 6) are expressible because the block palette gained
+  `derivation_step`, `proof_step`, `worked_example_step`, `formula`, `geometric_picture` and
+  `complexity`, and every block can carry `latex`. Notation now reaches the client; before, it
+  never left the backend.
+
+**A real bug this surfaced, fixed here:** the test suite's "never call a real LLM" guarantee was a
+convention (each test patched the call sites it knew about), and conventions fail silently in the
+most expensive direction — adding the opportunities stage left every existing test passing while
+quietly issuing real, billed OpenAI calls. `conftest.py` now forces `LLM_PROVIDER=mock` at the
+settings layer for the whole suite, which holds no matter how a module imported the factory.
+
+**Known limitations, stated rather than hidden:**
+- LaTeX transcription is only as good as the model doing it. On the MLE lecture, `theta_hat` came
+  back as `\theta_{\hat{}}` — malformed LaTeX that renders wrong. The pipeline preserves what the
+  model transcribes; it does not validate that the LaTeX parses. A `latex` validation pass (reject
+  and retry on a parse failure) is the obvious next step and is not implemented.
+- The Wear OS client shows `latex` verbatim in a monospace face — there is no typesetting engine on
+  the watch, so `\frac{a}{b}` displays as written rather than rendered. Still strictly better than
+  the pre-OPUS behaviour, where the notation never reached the client at all, but it is not
+  typeset math.
+- Discovered connections and the Curiosity Engine still aren't wired into the orchestrator's
+  candidate pool (unchanged from Milestone 3 — out of scope here, not newly broken).
+- Skip's diversity is guaranteed across *strategies and families*, which is a proxy for genuinely
+  different understanding, not a measurement of it. Whether five different families actually teach
+  a given student more than five intuitions is exactly the kind of claim that needs the months of
+  real usage `FINAL_STEP` asked for and this sandbox cannot provide.
 
 **Part 10 review — concrete fixes made, not a rubber-stamp:**
 - A real bug: the notification "why" answer picked the first factor in a *fixed declaration

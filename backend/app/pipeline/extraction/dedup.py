@@ -32,12 +32,27 @@ class ConceptResolver:
         ]
 
     def resolve(self, candidate: CandidateConcept, document_id: str) -> tuple[Concept, bool]:
-        """Returns (concept, was_merged)."""
-        embedding = self.embedding_client.embed([f"{candidate.title}: {candidate.summary}"])[0]
+        """Returns (concept, was_merged).
+
+        Merging is gated on matching `node_type`, not similarity alone. "Bayes' Rule" (formula)
+        and "Proof of Bayes' Rule" (proof) sit far above the similarity threshold — they are
+        *about* the same mathematics — but they are different educational objects: one is a
+        statement to recall, the other an argument to follow. Collapsing them would erase the
+        exact distinction the typed graph exists to draw, and would make a derivation
+        unteachable by silently merging it into the formula it derives.
+        """
+        embedding = self.embedding_client.embed([f"{candidate.node_type} {candidate.title}: {candidate.summary}"])[0]
 
         for existing_concept, existing_embedding in self._pool:
+            if existing_concept.node_type != candidate.node_type:
+                continue
             if cosine_similarity(embedding, existing_embedding) >= SIMILARITY_THRESHOLD:
-                logger.info("concept.merged", title=candidate.title, into_concept_id=existing_concept.id)
+                logger.info(
+                    "concept.merged",
+                    title=candidate.title,
+                    node_type=candidate.node_type,
+                    into_concept_id=existing_concept.id,
+                )
                 return existing_concept, True
 
         concept = Concept(
@@ -45,11 +60,13 @@ class ConceptResolver:
             document_id=document_id,
             name=candidate.title,
             summary=candidate.summary,
+            node_type=candidate.node_type,
+            latex=candidate.latex,
             embedding=encode_embedding(embedding),
             status="active",
         )
         self.db.add(concept)
         self.db.flush()  # assigns concept.id without committing the transaction
         self._pool.append((concept, embedding))
-        logger.info("concept.created", title=candidate.title, concept_id=concept.id)
+        logger.info("concept.created", title=candidate.title, node_type=candidate.node_type, concept_id=concept.id)
         return concept, False

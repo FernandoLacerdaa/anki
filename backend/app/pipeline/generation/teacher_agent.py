@@ -82,20 +82,20 @@ INSIGHT_JSON_SCHEMA = {
 }
 
 
-def select_concept_to_teach(db: Session, concept_ids: list[str]) -> Concept | None:
-    """Deterministic selection: highest graph-degree concept among those touched by this
-    ingestion run, tie-broken by extraction order (concept_ids arrives in first-seen order from
-    ingest.py). No student model exists yet (out of scope for this slice), so there's no
-    personalization signal to weigh instead.
+def rank_concepts_by_degree(db: Session, concept_ids: list[str]) -> list[Concept]:
+    """Deterministic ranking: highest graph-degree first among those touched by this ingestion
+    run, tie-broken by extraction order (concept_ids arrives in first-seen order from ingest.py).
+    Degree is the only personalization-free signal available at ingestion time — a concept the
+    document keeps relating other things to is the one the document is really about.
 
     Tie-break deliberately uses list position, not `created_at`: SQLite only stores DateTime
     at second resolution, so concepts created in the same batch can tie on timestamp, making a
     created_at-based sort non-deterministic depending on incidental row-return order."""
     if not concept_ids:
-        return None
+        return []
     concepts = db.query(Concept).filter(Concept.id.in_(concept_ids)).all()
     if not concepts:
-        return None
+        return []
 
     position_by_id = {concept_id: index for index, concept_id in enumerate(concept_ids)}
 
@@ -112,7 +112,12 @@ def select_concept_to_teach(db: Session, concept_ids: list[str]) -> Concept | No
             degree_by_id[edge.to_concept_id] += 1
 
     concepts.sort(key=lambda c: (-degree_by_id[c.id], position_by_id[c.id]))
-    return concepts[0]
+    return concepts
+
+
+def select_concept_to_teach(db: Session, concept_ids: list[str]) -> Concept | None:
+    ranked = rank_concepts_by_degree(db, concept_ids)
+    return ranked[0] if ranked else None
 
 
 def _related_concepts_context(db: Session, concept: Concept) -> list[str]:

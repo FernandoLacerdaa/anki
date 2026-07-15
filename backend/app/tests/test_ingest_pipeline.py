@@ -14,6 +14,7 @@ class FakeLLMClient:
     def __init__(self) -> None:
         self.extraction_calls = 0
         self.teacher_calls = 0
+        self.opportunity_calls = 0
 
     async def generate(self, request: GenerationRequest):
         raise NotImplementedError("not used by this pipeline slice")
@@ -30,11 +31,17 @@ class FakeLLMClient:
                             "title": "Gradient Descent",
                             "summary": "An iterative optimization algorithm that follows the negative gradient.",
                             "confidence": 0.95,
+                            # A typed mathematical node, carrying its notation verbatim — the
+                            # thing the pre-OPUS pipeline could not represent at all.
+                            "node_type": "algorithm",
+                            "latex": r"\theta_{t+1} = \theta_t - \eta \nabla J(\theta_t)",
                         },
                         {
                             "title": "Chain Rule",
                             "summary": "A rule for differentiating compositions of functions.",
                             "confidence": 0.9,
+                            "node_type": "theorem",
+                            "latex": r"(f \circ g)'(x) = f'(g(x)) g'(x)",
                         },
                     ],
                     "edges": [
@@ -54,6 +61,8 @@ class FakeLLMClient:
                         "title": "Gradient Descent",
                         "summary": "An iterative optimization algorithm that follows the negative gradient.",
                         "confidence": 0.92,
+                        "node_type": "algorithm",
+                        "latex": r"\theta_{t+1} = \theta_t - \eta \nabla J(\theta_t)",
                     }
                 ],
                 "edges": [],
@@ -64,6 +73,22 @@ class FakeLLMClient:
             return {
                 "title": "Why gradients point the way they do",
                 "body": "Gradient descent is really just the chain rule applied repeatedly to find a direction of steepest change.",
+                "grounding": "inferred",
+            }
+
+        # The adaptive Teacher Agent (multi-block) — used by the opportunities stage.
+        if properties == {"headline", "blocks", "grounding"}:
+            self.opportunity_calls += 1
+            return {
+                "headline": "The update rule is just the chain rule with a step size",
+                "blocks": [
+                    {"block_type": "intuition", "content": "Follow the steepest downhill direction.", "latex": None},
+                    {
+                        "block_type": "formula",
+                        "content": "The update itself.",
+                        "latex": r"\theta_{t+1} = \theta_t - \eta \nabla J(\theta_t)",
+                    },
+                ],
                 "grounding": "inferred",
             }
 
@@ -108,6 +133,12 @@ def fake_llm_client(monkeypatch):
     fake_client = FakeLLMClient()
     monkeypatch.setattr("app.pipeline.extraction.concept_extractor.get_llm_client", lambda: fake_client)
     monkeypatch.setattr("app.pipeline.generation.teacher_agent.get_llm_client", lambda: fake_client)
+    # The opportunities stage (OPUS Task 3) runs the *adaptive* Teacher Agent, which resolves its
+    # client from a different module. Missing this is not a cosmetic gap: without it the stage
+    # falls through to whatever provider .env names and issues real, billed API calls from the
+    # test suite. conftest's `never_call_a_real_provider` is the backstop that makes that
+    # impossible; this patch is what gives the stage a *controllable* response.
+    monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: fake_client)
     return fake_client
 
 
@@ -169,6 +200,80 @@ def test_full_vertical_slice(client, fake_llm_client):
     # edge, Chain Rule has 1 edge too - tie broken by creation order, Gradient Descent first)
     assert insight["concept_name"] == "Gradient Descent"
     assert fake_llm_client.teacher_calls == 1
+
+
+def test_typed_mathematical_nodes_survive_ingestion(client, fake_llm_client):
+    """OPUS Task 1: a formula is extracted AS a formula, carrying its notation verbatim.
+
+    Before this, both of these would have been stored as untyped prose "concepts" and the LaTeX
+    would have been discarded — so nothing downstream could tell an algorithm from a theorem, or
+    know what either of them actually says.
+    """
+    pdf_bytes = _make_two_page_pdf()
+    document_id = client.post(
+        "/api/v1/documents", files={"file": ("lecture.pdf", pdf_bytes, "application/pdf")}
+    ).json()["id"]
+
+    db = client.SessionLocal()
+    try:
+        from app.db.models import Concept
+
+        concepts = {c.name: c for c in db.query(Concept).all()}
+
+        assert concepts["Gradient Descent"].node_type == "algorithm"
+        assert concepts["Chain Rule"].node_type == "theorem"
+        assert concepts["Gradient Descent"].latex == r"\theta_{t+1} = \theta_t - \eta \nabla J(\theta_t)"
+        assert concepts["Chain Rule"].latex == r"(f \circ g)'(x) = f'(g(x)) g'(x)"
+    finally:
+        db.close()
+
+
+def test_document_yields_many_diverse_opportunities(client, fake_llm_client):
+    """OPUS Task 3: a document becomes a COLLECTION of teaching opportunities, not one insight."""
+    pdf_bytes = _make_two_page_pdf()
+    document_id = client.post(
+        "/api/v1/documents", files={"file": ("lecture.pdf", pdf_bytes, "application/pdf")}
+    ).json()["id"]
+
+    response = client.get(f"/api/v1/documents/{document_id}/opportunities")
+    assert response.status_code == 200
+    opportunities = response.json()
+
+    # The default is 5 per document (config: opportunities_per_document).
+    assert len(opportunities) > 1, "a document still produced only a single teaching opportunity"
+
+    strategies = [o["strategy"] for o in opportunities]
+    assert all(strategies), "an opportunity was stored without recording how it teaches"
+    assert len(set(strategies)) == len(strategies), f"the same strategy was used twice: {strategies}"
+
+    # Task 5: diversity of the *kind* of thinking, not merely of the strategy's name.
+    families = {o["family"] for o in opportunities}
+    assert len(families) > 1, f"every opportunity used the same way of thinking: {families}"
+
+    # None have been shown to the student yet — this is the pool Skip draws from.
+    assert all(o["served"] is False for o in opportunities)
+
+
+def test_opportunity_failure_does_not_discard_the_knowledge_graph(client, fake_llm_client, monkeypatch):
+    """The opportunities stage is the most expensive one and the last one. If it fails, the
+    concepts, edges and insight already built are still valid and must survive — a document must
+    not be marked `error` (and its graph thrown away) because an enrichment step fell over."""
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("LLM provider is down")
+
+    monkeypatch.setattr("app.pipeline.ingest.generate_document_opportunities", boom)
+
+    pdf_bytes = _make_two_page_pdf()
+    document_id = client.post(
+        "/api/v1/documents", files={"file": ("lecture.pdf", pdf_bytes, "application/pdf")}
+    ).json()["id"]
+
+    document = client.get(f"/api/v1/documents/{document_id}").json()
+    assert document["status"] == "processed", "a failed enrichment stage failed the whole ingest"
+
+    assert len(client.get(f"/api/v1/documents/{document_id}/concepts").json()) == 2
+    assert client.get(f"/api/v1/documents/{document_id}/opportunities").json() == []
 
 
 def test_empty_document_produces_no_insight(client, fake_llm_client):

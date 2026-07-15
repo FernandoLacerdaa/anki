@@ -6,9 +6,44 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.config import get_settings
+from app.core.embeddings.factory import get_embedding_client
+from app.core.llm.factory import get_llm_client
 from app.db.base import Base
 from app.dependencies import get_db, get_storage_client, get_task_queue
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def never_call_a_real_provider(monkeypatch):
+    """Hard guarantee that the test suite cannot reach a real LLM or embedding API.
+
+    This used to be a convention — each test patched `get_llm_client` in whichever modules it
+    knew called it — and a convention is exactly the wrong mechanism here, because it fails
+    silently and in the most expensive direction: adding a NEW call site (the opportunities stage
+    did precisely this) leaves the old tests passing while quietly issuing real, billed API calls
+    against whatever provider the developer's .env happens to name.
+
+    Forcing the provider to `mock` at the settings layer closes that hole for good. It works no
+    matter how a module imported the factory, because the factory resolves the provider from
+    settings on every call rather than at import time. Individual tests still override
+    `get_llm_client` when they need a specific fake response — this is the floor, not a ceiling.
+    """
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    # An unusable key: if any code path bypasses the guard and tries a real HTTP call anyway, it
+    # must fail loudly and immediately rather than succeed and bill the user.
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-a-real-credential")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-a-real-credential")
+
+    # These are @lru_cache'd, so a client built under the developer's real .env would otherwise
+    # survive into the tests.
+    get_settings.cache_clear()
+    get_llm_client.cache_clear()
+    get_embedding_client.cache_clear()
+    yield
+    get_settings.cache_clear()
+    get_llm_client.cache_clear()
+    get_embedding_client.cache_clear()
 
 
 class FakeStorageClient:

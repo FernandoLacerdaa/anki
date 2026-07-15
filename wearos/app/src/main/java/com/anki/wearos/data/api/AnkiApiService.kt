@@ -4,6 +4,7 @@ import com.anki.wearos.data.api.dto.DashboardSummaryDto
 import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
+import com.anki.wearos.data.api.dto.SkipResponseDto
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -24,6 +25,11 @@ interface AnkiApiService {
 
     @POST("api/v1/notifications/{id}/interact")
     suspend fun interact(@Path("id") id: String, @Body request: InteractionRequestDto): InteractionResponseDto
+
+    /** "Not this — teach me the same material a different way." The backend guarantees the next
+     * explanation uses a different teaching strategy; the watch just asks. */
+    @POST("api/v1/notifications/{id}/skip")
+    suspend fun skip(@Path("id") id: String): SkipResponseDto
 
     @GET("api/v1/dashboard/summary")
     suspend fun getDashboardSummary(): DashboardSummaryDto

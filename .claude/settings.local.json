@@ -32,7 +32,9 @@
       "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getblockall)",
       "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getallowsigned)",
       "Bash(curl *)",
-      "Bash(grep -A2 \"\\\\.env$\")"
+      "Bash(grep -A2 \"\\\\.env$\")",
+      "Bash(export JAVA_HOME=\"/Applications/Android Studio.app/Contents/jbr/Contents/Home\")",
+      "Bash(unzip -l app/build/outputs/apk/debug/app-debug.apk)"
     ]
   }
 }
