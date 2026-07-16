@@ -13,7 +13,14 @@ import javax.inject.Inject
 
 sealed interface LibraryUiState {
     data object Loading : LibraryUiState
-    data class Ready(val spaces: List<StudySpaceCardDto>, val opening: Boolean = false) : LibraryUiState
+    /** `pendingDelete` non-null means the student long-pressed a space and is being asked to
+     * confirm removal — the confirmation is a state of the library, not a separate screen, so it
+     * survives recomposition and a swipe-back cancels it cleanly. */
+    data class Ready(
+        val spaces: List<StudySpaceCardDto>,
+        val opening: Boolean = false,
+        val pendingDelete: StudySpaceCardDto? = null,
+    ) : LibraryUiState
     data object Empty : LibraryUiState
     data class Error(val message: String) : LibraryUiState
 }
@@ -71,17 +78,29 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun deleteSpace(studySpaceId: String) {
+    /** Long-press on a space → ask to confirm. Deletion is irreversible and an accidental tap on a
+     * watch is easy, so it never happens on a single gesture. */
+    fun requestDelete(space: StudySpaceCardDto) {
+        val current = _uiState.value
+        if (current is LibraryUiState.Ready) _uiState.value = current.copy(pendingDelete = space)
+    }
+
+    fun cancelDelete() {
+        val current = _uiState.value
+        if (current is LibraryUiState.Ready) _uiState.value = current.copy(pendingDelete = null)
+    }
+
+    /** Confirmed removal. Optimistically drops the space from the list at once — matching the
+     * backend's instant soft-delete (the heavy cleanup runs asynchronously server-side) — so the
+     * library responds immediately. On failure, re-fetch to restore the true state. */
+    fun confirmDelete() {
+        val current = _uiState.value
+        val target = (current as? LibraryUiState.Ready)?.pendingDelete ?: return
+        val remaining = current.spaces.filterNot { it.id == target.id }
+        _uiState.value = if (remaining.isEmpty()) LibraryUiState.Empty else current.copy(spaces = remaining, pendingDelete = null)
         viewModelScope.launch {
             try {
-                repository.deleteStudySpace(studySpaceId)
-                // Optimistic: drop it from the list immediately, matching the backend's instant
-                // soft-delete (cleanup finishes asynchronously server-side).
-                val current = _uiState.value
-                if (current is LibraryUiState.Ready) {
-                    val remaining = current.spaces.filterNot { it.id == studySpaceId }
-                    _uiState.value = if (remaining.isEmpty()) LibraryUiState.Empty else current.copy(spaces = remaining)
-                }
+                repository.deleteStudySpace(target.id)
             } catch (e: Exception) {
                 refresh()
             }

@@ -1,30 +1,38 @@
 package com.anki.wearos.presentation.content
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.ChipDefaults
+import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.anki.wearos.data.api.dto.TeachingBlockDto
 
-/** Renders whatever content_type/blocks the backend returns — no per-content_type branching
- * here. This one composable IS "Today's Insight" / "Quick Question" / "Connection of the Day" /
- * "Curiosity" from FINAL_STEP Part 2: those are labels for what the orchestrator chose, not
- * separate UI implementations. Readable in under 20 seconds by construction — the backend
- * already bounds block length (adaptive_teacher.py's system prompt), this screen just lays it
- * out for a watch-sized ScalingLazyColumn. */
+/** Renders whatever the backend chose to teach — no per-content_type branching. The teaching
+ * content is the hero of this screen; the chrome (strategy label, action chips) is deliberately
+ * quiet so it never competes with what's being learned (WATCH_DESING.md). One purple accent, on
+ * the single primary action (Skip); everything else is monochrome. */
 @Composable
 fun ContentCardScreen(
     onDone: (followUpNotificationId: String?) -> Unit,
@@ -33,48 +41,52 @@ fun ContentCardScreen(
     val state by viewModel.uiState.collectAsState()
 
     when (val current = state) {
-        is ContentUiState.Loading -> Text("Loading…", modifier = Modifier.padding(16.dp))
-        is ContentUiState.Error -> Text(current.message, modifier = Modifier.padding(16.dp))
+        is ContentUiState.Loading -> Centered { CircularProgressIndicator(indicatorColor = MaterialTheme.colors.primary) }
+        is ContentUiState.Error -> Centered { Quiet(current.message) }
         is ContentUiState.Responded -> onDone(current.followUpNotificationId)
-        is ContentUiState.Exhausted -> Text(
-            "That's every angle I have on this one. Nothing new to add right now.",
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(16.dp),
-        )
+        is ContentUiState.Exhausted -> Centered { Quiet("That's every angle I have on this.\nNothing new to add right now.") }
         is ContentUiState.Ready -> {
+            val listState = rememberScalingLazyListState()
             ScalingLazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item {
-                    Text(current.notification.headline, style = MaterialTheme.typography.title3)
-                }
-                // How this is being taught right now. Surfaced because Skip's promise is a
-                // genuinely different way of thinking — the student should be able to see that
-                // it changed, not just take our word for it.
+                // How this is being taught — quiet metadata above the headline, so the student
+                // can see the angle changed after a Skip without it shouting.
                 current.notification.strategy?.let { strategy ->
                     item {
                         Text(
-                            strategy.replace('_', ' '),
-                            style = MaterialTheme.typography.caption2,
-                            color = MaterialTheme.colors.primaryVariant,
+                            strategy.replace('_', ' ').uppercase(),
+                            style = MaterialTheme.typography.caption3,
+                            color = MaterialTheme.colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
                 }
+                item {
+                    Text(
+                        current.notification.headline,
+                        style = MaterialTheme.typography.title3,
+                        color = MaterialTheme.colors.onSurface,
+                    )
+                }
                 items(current.notification.blocks) { block -> TeachingBlock(block) }
 
-                // Skip sits apart from the interaction chips on purpose: it is not a seventh way
-                // of saying "done with this", it is "stay here, show me another perspective".
+                item { Spacer(Modifier.height(2.dp)) }
+                // Skip is the one primary action — purple, full width, easy to hit one-handed.
                 item {
                     Chip(
-                        label = { Text("Skip — another angle") },
+                        label = { Text("Another way") },
                         onClick = { viewModel.skip() },
                         colors = ChipDefaults.primaryChipColors(),
                         enabled = !current.submitting,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                items(InteractionType.entries) { interaction ->
+                // The rest recede into monochrome secondary chips.
+                items(InteractionType.entries, key = { it.name }) { interaction ->
                     Chip(
                         label = { Text(interaction.label) },
                         onClick = { viewModel.respond(interaction) },
@@ -90,24 +102,49 @@ fun ContentCardScreen(
 
 /** A block's prose, plus its notation when it has any.
  *
- * The `latex` field arrives already rendered to Unicode by the backend (CORRECT.md Task 2) — e.g.
- * `θ̂ = (XᵀX)⁻¹Xᵀy`, not raw `\hat\theta = ...`. So it's shown in the normal proportional face,
- * centered and emphasized as a display equation: a monospace face would break the combining
- * accents (the hat over θ) and read like code rather than mathematics. */
+ * `latex` arrives already rendered to Unicode by the backend (`θ̂ = (XᵀX)⁻¹Xᵀy`), so it's shown in
+ * the normal proportional face — a monospace face would break the combining accents and read like
+ * code. A display equation sits in a quiet inset (surface colour, rounded, no shadow): the visual
+ * separation is what lets the eye find the formula among prose on a small round screen, and a flat
+ * background rectangle costs nothing to render. */
 @Composable
 private fun TeachingBlock(block: TeachingBlockDto) {
-    // A Column, not two loose Texts: a ScalingLazyColumn item is a single layout slot, so two
-    // sibling emissions would be stacked without vertical arrangement rather than laid out.
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(block.content, style = MaterialTheme.typography.body2)
+        Text(
+            block.content,
+            style = MaterialTheme.typography.body2,
+            color = MaterialTheme.colors.onSurface,
+        )
         block.latex?.takeIf { it.isNotBlank() }?.let { latex ->
             Text(
                 latex,
                 style = MaterialTheme.typography.body1,
-                color = MaterialTheme.colors.secondary,
+                color = MaterialTheme.colors.onSurface,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colors.surface)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             )
         }
     }
+}
+
+@Composable
+private fun Quiet(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.body2,
+    color = MaterialTheme.colors.onSurfaceVariant,
+    textAlign = TextAlign.Center,
+)
+
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) { content() }
 }

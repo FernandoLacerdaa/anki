@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
-from app.core.latex_render import render_inline_math, render_latex
+from app.core.latex_render import render_latex, render_prose
 from app.db.models import ContentItem, NotificationQueueItem
 from app.dependencies import get_db
 from app.pipeline.notification.engine import serve_next_notification
@@ -16,18 +16,20 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
 def _render_blocks(blocks: list[dict]) -> list[dict]:
-    """Render math to Unicode for display (CORRECT.md Task 2). Two places carry notation: the
-    dedicated `latex` field, and inline math the Teacher Agent sometimes embeds in the prose
-    `content` (`\\(...\\)`, `$...$`) — both are rendered, or the inline case would still reach the
-    watch as raw LaTeX. Done at the presentation boundary (the stored payload keeps raw LaTeX as
-    the source of truth) and memoized, so it adds no meaningful latency."""
+    """Render math to Unicode for display (CORRECT.md Task 2). Notation reaches the client from
+    three directions: the dedicated `latex` field, *delimited* inline math in prose, and —
+    the leak the first pass missed — **undelimited** LaTeX the model drops bare into a sentence
+    (`\\sigma^2`), plus markdown artifacts (**bold**, backticks) the watch can't render.
+    `render_prose` handles all of the prose cases; `render_latex` the formula field. Done at the
+    presentation boundary (the stored payload keeps raw LaTeX as the source of truth) and
+    memoized, so it adds no meaningful latency."""
     rendered = []
     for block in blocks:
         latex = block.get("latex")
         rendered.append(
             {
                 **block,
-                "content": render_inline_math(block.get("content", "")),
+                "content": render_prose(block.get("content", "")),
                 "latex": render_latex(latex) if latex else None,
             }
         )
@@ -42,7 +44,7 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
         status=notification.status,
         concept_id=content_item.concept_id,
         content_type=content_item.content_type,
-        headline=render_inline_math(payload.get("headline", "")),
+        headline=render_prose(payload.get("headline", "")),
         blocks=_render_blocks(payload.get("blocks", [])),
         grounding=content_item.grounding,
         strategy=content_item.strategy,

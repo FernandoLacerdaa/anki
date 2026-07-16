@@ -1,26 +1,31 @@
 """Lightweight LaTeX → Unicode rendering for displays that can't typeset (CORRECT.md Task 2).
 
 The Wear OS watch has no math typesetting engine, and shipping KaTeX/MathJax in a WebView onto a
-watch is exactly the "heavy dependency" the sprint says to avoid. But the previous behaviour —
-dumping raw LaTeX (`\\hat\\theta = (X^TX)^{-1}X^Ty`) into a monospace label — made mathematical
-content unreadable, which for a system whose whole point is teaching mathematics is a serious
-usability defect, not a cosmetic one.
+watch is exactly the "heavy dependency" the sprint says to avoid. But dumping raw LaTeX
+(`\\hat\\theta = (X^TX)^{-1}X^Ty`) into a text label made mathematical content unreadable, which
+for a system whose whole point is teaching mathematics is a serious usability defect.
 
-The root cause was never the pipeline: LaTeX is preserved correctly end to end. It was that nothing
-ever converted it into something a plain text label can show. This module is that conversion — a
-best-effort transform to Unicode (superscripts, subscripts, Greek, operators, fractions, accents)
-that stays a pure, dependency-free string function. It is memoized, so a given expression is only
-ever rendered once.
+This module is the conversion layer — a best-effort transform to Unicode (superscripts,
+subscripts, Greek, operators, fractions, roots, accents) that stays a pure, dependency-free,
+memoized string function. Three functions:
 
-It is deliberately *best effort*: notation it can't map degrades to a clean readable form (e.g.
-`x^{(k)}` → `x^(k)`) rather than staying raw or throwing. It is not a typesetter and does not aim
-to be one.
+* `render_latex`   — a string that IS a formula (the `latex` field).
+* `render_inline_math` — prose whose *delimited* spans (`$…$`, `\\(...\\)`) are formulas.
+* `render_prose`   — prose as the LLM actually writes it: markdown emphasis, bullet dashes,
+  and — critically — **undelimited** LaTeX fragments (`\\sigma^2` bare in a sentence), which
+  models emit constantly no matter what the prompt says. This was the main leak: only delimited
+  spans were rendered, so bare commands reached the watch raw.
+
+Output is constrained to a **watch-safe** glyph repertoire: Basic Multilingual Plane only, no
+Plane-1 math alphanumerics (𝔼 → E — supplementary-plane glyphs are tofu boxes on most watch
+fonts), ASCII angle brackets instead of U+27E8/27E9 (spotty coverage). Best effort by design:
+what can't map degrades to a readable form (`x^{AB}` → `x^(AB)`), never to raw LaTeX.
 """
 
 import re
 from functools import lru_cache
 
-# Symbol commands → Unicode. Longest names first matters at substitution time (see _SYMBOL_RE).
+# Symbol commands → Unicode (BMP only — see module docstring).
 _SYMBOLS = {
     # Greek lowercase
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε",
@@ -34,26 +39,35 @@ _SYMBOLS = {
     # Operators / relations
     "sum": "∑", "prod": "∏", "int": "∫", "iint": "∬", "oint": "∮", "partial": "∂",
     "nabla": "∇", "infty": "∞", "times": "×", "div": "÷", "cdot": "·", "ast": "∗",
-    "pm": "±", "mp": "∓", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠",
-    "ne": "≠", "approx": "≈", "equiv": "≡", "cong": "≅", "sim": "∼", "propto": "∝",
+    "pm": "±", "mp": "∓", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "leqslant": "≤",
+    "geqslant": "≥", "neq": "≠", "ne": "≠", "approx": "≈", "equiv": "≡", "cong": "≅",
+    "sim": "∼", "simeq": "≃", "propto": "∝", "asymp": "≍",
     "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "subseteq": "⊆", "supset": "⊃",
     "supseteq": "⊇", "cup": "∪", "cap": "∩", "emptyset": "∅", "varnothing": "∅",
-    "forall": "∀", "exists": "∃", "neg": "¬", "land": "∧", "lor": "∨", "oplus": "⊕",
-    "otimes": "⊗", "perp": "⊥", "parallel": "∥", "angle": "∠", "sqrt": "√",
+    "forall": "∀", "exists": "∃", "neg": "¬", "lnot": "¬", "land": "∧", "lor": "∨",
+    "wedge": "∧", "vee": "∨", "oplus": "⊕", "otimes": "⊗", "odot": "⊙",
+    "perp": "⊥", "parallel": "∥", "angle": "∠",
     "rightarrow": "→", "to": "→", "leftarrow": "←", "leftrightarrow": "↔", "mapsto": "↦",
     "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔", "implies": "⇒", "iff": "⇔",
+    "uparrow": "↑", "downarrow": "↓",
     "therefore": "∴", "because": "∵", "ldots": "…", "cdots": "⋯", "dots": "…", "vdots": "⋮",
-    "prime": "′", "circ": "∘", "bullet": "•", "star": "⋆", "dagger": "†", "hbar": "ℏ",
-    "ell": "ℓ", "Re": "ℜ", "Im": "ℑ", "aleph": "ℵ", "nabla ": "∇",
-    "langle": "⟨", "rangle": "⟩", "lceil": "⌈", "rceil": "⌉", "lfloor": "⌊", "rfloor": "⌋",
+    "prime": "′", "circ": "∘", "degree": "°", "deg": "°", "bullet": "•", "star": "⋆",
+    "dagger": "†", "hbar": "ℏ", "ell": "ℓ", "Re": "ℜ", "Im": "ℑ", "aleph": "ℵ",
+    # Angle brackets deliberately ASCII: U+27E8/27E9 are missing from many watch fonts.
+    "langle": "<", "rangle": ">",
+    "lceil": "⌈", "rceil": "⌉", "lfloor": "⌊", "rfloor": "⌋",
     "gg": "≫", "ll": "≪", "mid": "∣", "vert": "|", "lvert": "|", "rvert": "|", "Vert": "‖",
-    "setminus": "∖", "wedge": "∧", "vee": "∨", "log": "log", "ln": "ln", "exp": "exp",
-    "sin": "sin", "cos": "cos", "tan": "tan", "det": "det", "max": "max", "min": "min",
-    "arg": "arg", "lim": "lim", "sup": "sup", "inf": "inf",
+    "setminus": "∖", "sqrt": "√",
+    # Named operators keep their names — they ARE text.
+    "log": "log", "ln": "ln", "exp": "exp", "sin": "sin", "cos": "cos", "tan": "tan",
+    "det": "det", "max": "max", "min": "min", "arg": "arg", "lim": "lim", "sup": "sup",
+    "inf": "inf", "Pr": "P", "Var": "Var", "Cov": "Cov", "bmod": "mod",
 }
 
-# Blackboard-bold sets: \mathbb{R} → ℝ.
-_MATHBB = {"R": "ℝ", "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "C": "ℂ", "P": "ℙ", "E": "𝔼", "H": "ℍ"}
+# Blackboard-bold sets. BMP letterlike symbols only — 𝔼 (U+1D53C) is Plane 1 and renders as a
+# tofu box on most watch fonts, so expectation falls back to a plain E, which is how it's
+# handwritten anyway.
+_MATHBB = {"R": "ℝ", "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "C": "ℂ", "P": "ℙ", "H": "ℍ", "E": "E"}
 
 # Superscript / subscript glyph tables. Absent characters force the parenthesised fallback.
 _SUPERSCRIPT = {
@@ -61,7 +75,7 @@ _SUPERSCRIPT = {
     "9": "⁹", "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", "n": "ⁿ", "i": "ⁱ",
     "a": "ᵃ", "b": "ᵇ", "c": "ᶜ", "d": "ᵈ", "e": "ᵉ", "f": "ᶠ", "g": "ᵍ", "h": "ʰ", "j": "ʲ",
     "k": "ᵏ", "l": "ˡ", "m": "ᵐ", "o": "ᵒ", "p": "ᵖ", "r": "ʳ", "s": "ˢ", "t": "ᵗ", "u": "ᵘ",
-    "v": "ᵛ", "w": "ʷ", "x": "ˣ", "y": "ʸ", "z": "ᶻ", "T": "ᵀ",
+    "v": "ᵛ", "w": "ʷ", "x": "ˣ", "y": "ʸ", "z": "ᶻ", "T": "ᵀ", "*": "*",
 }
 _SUBSCRIPT = {
     "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈",
@@ -70,11 +84,24 @@ _SUBSCRIPT = {
     "k": "ₖ", "l": "ₗ", "p": "ₚ", "s": "ₛ", "h": "ₕ",
 }
 
-# Combining accents: \hat{x} → x̂. The mark is appended after the (single) base character.
-_ACCENTS = {"hat": "̂", "bar": "̅", "vec": "⃗", "tilde": "̃", "dot": "̇", "ddot": "̈"}
+# Combining accents: \hat{x} → x̂. U+0304 macron for bar (wider font support than U+0305).
+_ACCENTS = {"hat": "̂", "bar": "̄", "vec": "⃗", "tilde": "̃", "dot": "̇", "ddot": "̈", "overline": "̄"}
 
 _SYMBOL_RE = re.compile(r"\\([A-Za-z]+)")
 _BRACE_GROUP = r"\{([^{}]*)\}"
+
+# ^\top / ^{\top} / ^\intercal — the transpose. Must resolve BEFORE the symbol pass, or "top"
+# gets script-mapped letter by letter into the nonsense "ᵗᵒᵖ".
+_TRANSPOSE_RE = re.compile(r"\^\s*(?:\{\s*\\(?:top|intercal)\s*\}|\\(?:top|intercal)\b)")
+
+# Plane-1 or otherwise watch-risky glyphs that may still arrive embedded in model output.
+_WATCH_SAFE = {"𝔼": "E", "⟨": "<", "⟩": ">"}
+
+
+def _scrub_watch_safe(text: str) -> str:
+    for risky, safe in _WATCH_SAFE.items():
+        text = text.replace(risky, safe)
+    return text
 
 
 def _map_run(text: str, table: dict[str, str]) -> str | None:
@@ -88,12 +115,22 @@ def _map_run(text: str, table: dict[str, str]) -> str | None:
     return "".join(out)
 
 
+def _apply_symbols(text: str) -> str:
+    """Substitute every \\name that is a known symbol (\\alpha → α); keep unknown command names as
+    plain text (\\argmax → argmax) rather than leaving a stray backslash."""
+
+    def sub(match: re.Match[str]) -> str:
+        name = match.group(1)
+        return _SYMBOLS.get(name, name)
+
+    return _SYMBOL_RE.sub(sub, text)
+
+
 def _apply_scripts(text: str) -> str:
     """Resolve ^ and _ (super/subscripts). Braced groups are resolved recursively first so that
     nested notation like `x^{a_1}` degrades sensibly. Single-token forms `x^2` / `x_i` are handled
     too. Unmappable content falls back to `^(...)` / `_(...)`, which stays readable."""
 
-    # Braced groups: x^{...}, x_{...}
     def repl_braced(match: re.Match[str]) -> str:
         marker, inner = match.group(1), _apply_scripts(match.group(2))
         table = _SUPERSCRIPT if marker == "^" else _SUBSCRIPT
@@ -104,7 +141,6 @@ def _apply_scripts(text: str) -> str:
 
     text = re.sub(r"([\^_])" + _BRACE_GROUP, repl_braced, text)
 
-    # Single-token: x^2, x_i, a^T
     def repl_single(match: re.Match[str]) -> str:
         marker, token = match.group(1), match.group(2)
         table = _SUPERSCRIPT if marker == "^" else _SUBSCRIPT
@@ -129,15 +165,20 @@ def _apply_fractions(text: str) -> str:
     return text
 
 
-def _apply_symbols(text: str) -> str:
-    """Substitute every \\name that is a known symbol (\\alpha → α); keep unknown command names as
-    plain text (\\argmax → argmax) rather than leaving a stray backslash."""
+def _apply_sqrt(text: str) -> str:
+    r"""\sqrt{2\pi\sigma^2} → √(2πσ²) — parenthesised, so the radical's scope stays unambiguous.
+    A single-character argument keeps the tight form: \sqrt{2} → √2."""
 
-    def sub(match: re.Match[str]) -> str:
-        name = match.group(1)
-        return _SYMBOLS.get(name, name)
+    def repl(match: re.Match[str]) -> str:
+        inner = match.group(1).strip()
+        return f"√({inner})" if len(inner) > 1 else f"√{inner}"
 
-    return _SYMBOL_RE.sub(sub, text)
+    pattern = re.compile(r"\\sqrt\s*" + _BRACE_GROUP)
+    prev = None
+    while prev != text:  # nested radicals resolve inside-out
+        prev = text
+        text = pattern.sub(repl, text)
+    return text
 
 
 def _apply_accents(text: str) -> str:
@@ -157,37 +198,20 @@ def _apply_accents(text: str) -> str:
 def _strip_formatting(text: str) -> str:
     # \mathbb{R} → ℝ; other \mathX{...}/\text{...}/\operatorname{...} keep just the inner text.
     text = re.sub(r"\\mathbb\s*" + _BRACE_GROUP, lambda m: "".join(_MATHBB.get(c, c) for c in m.group(1)), text)
-    text = re.sub(r"\\(?:mathrm|mathbf|mathcal|mathsf|mathtt|mathit|text|operatorname|boldsymbol)\s*" + _BRACE_GROUP, r"\1", text)
+    text = re.sub(
+        r"\\(?:mathrm|mathbf|mathcal|mathsf|mathtt|mathit|text|textrm|textit|textbf|operatorname\*?|boldsymbol|bm)\s*"
+        + _BRACE_GROUP,
+        r"\1",
+        text,
+    )
     # Row break in matrices/aligns → space. MUST come before the spacing-command rule below, or
     # that rule eats the second backslash of `\\ ` and leaves the first stranded.
     text = text.replace(r"\\", " ")
     # Spacing / sizing commands become a space or nothing.
-    text = re.sub(r"\\(?:left|right|big|Big|bigg|Bigg|displaystyle|limits)\b", "", text)
+    text = re.sub(r"\\(?:left|right|big|Big|bigg|Bigg|displaystyle|limits|nolimits)\b\.?", "", text)
     text = re.sub(r"\\[,;:!> ]", " ", text)
+    text = text.replace(r"\|", "‖")
     return text
-
-
-# Inline math spans embedded in prose: $…$, $$…$$, \(…\), \[…\]. The Teacher Agent sometimes puts
-# notation in a block's prose `content` rather than its dedicated `latex` field, so prose needs
-# rendering too or that notation reaches the watch as raw LaTeX — the exact defect Task 2 targets.
-_INLINE_MATH_RE = re.compile(
-    r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]",
-    re.DOTALL,
-)
-
-
-@lru_cache(maxsize=2048)
-def render_inline_math(text: str) -> str:
-    """Render only the delimited math spans inside a prose string, leaving the prose untouched.
-    A string with no math delimiters is returned unchanged, so this is safe to run on any content."""
-    if not text or ("$" not in text and "\\(" not in text and "\\[" not in text):
-        return text
-
-    def repl(match: re.Match[str]) -> str:
-        inner = next(g for g in match.groups() if g is not None)
-        return render_latex(inner)
-
-    return _INLINE_MATH_RE.sub(repl, text)
 
 
 @lru_cache(maxsize=2048)
@@ -207,9 +231,11 @@ def render_latex(latex: str) -> str:
     text = re.sub(r"\\begin\{[a-zA-Z*]+\}|\\end\{[a-zA-Z*]+\}", " ", text)
     text = text.replace("&", " ")
 
+    text = _TRANSPOSE_RE.sub("ᵀ", text)  # before symbols, or "top" becomes a fake exponent
     text = _strip_formatting(text)
     text = _apply_accents(text)
     text = _apply_fractions(text)
+    text = _apply_sqrt(text)
 
     # Symbols: \alpha → α. The regex captures the full [A-Za-z]+ run, so \subseteq is looked up
     # whole, never mistaken for \subset + "eq".
@@ -217,7 +243,100 @@ def render_latex(latex: str) -> str:
 
     text = _apply_scripts(text)
 
-    # Tidy leftover braces and collapse whitespace.
+    # Tidy leftover braces, enforce the watch-safe repertoire, collapse whitespace.
     text = text.replace("{", "").replace("}", "")
+    text = _scrub_watch_safe(text)
     text = re.sub(r"[ \t]{2,}", " ", text).strip()
     return text
+
+
+# Inline math spans embedded in prose: $…$, $$…$$, \(…\), \[…\].
+_INLINE_MATH_RE = re.compile(
+    r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]",
+    re.DOTALL,
+)
+
+# --- Markdown artifacts the LLM emits despite instructions. The watch has no markdown renderer,
+# so literal ** and ` reach the student as noise unless stripped here. ---
+_MD_BOLD = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
+_MD_DUNDER = re.compile(r"__(.+?)__", re.DOTALL)
+_MD_CODE = re.compile(r"`([^`\n]*)`")
+_MD_BULLET = re.compile(r"(?m)^\s*[-*]\s+")
+
+# --- Script forms that are safe to resolve in ordinary prose. `^` is essentially always math in
+# educational text, so it converts freely. `_` is NOT: snake_case identifiers are real prose
+# ("content_type"), so a bare `_x` only converts when it terminates a token (x_i, θ_1), which
+# snake_case never does — the character after the subscript must not be another letter/digit. ---
+_PROSE_SUP_BRACED = re.compile(r"\^" + _BRACE_GROUP)
+_PROSE_SUP_SINGLE = re.compile(r"\^([A-Za-z0-9+\-])")
+_PROSE_SUB_BRACED = re.compile(r"_" + _BRACE_GROUP)
+_PROSE_SUB_SINGLE = re.compile(r"(?<=[A-Za-z0-9)\]])_([A-Za-z0-9])(?![A-Za-z0-9])")
+
+
+@lru_cache(maxsize=2048)
+def render_inline_math(text: str) -> str:
+    """Render only the delimited math spans inside a prose string, leaving the prose untouched.
+    A string with no math delimiters is returned unchanged, so this is safe to run on any content."""
+    if not text or ("$" not in text and "\\(" not in text and "\\[" not in text):
+        return text
+
+    def repl(match: re.Match[str]) -> str:
+        inner = next(g for g in match.groups() if g is not None)
+        return render_latex(inner)
+
+    return _INLINE_MATH_RE.sub(repl, text)
+
+
+@lru_cache(maxsize=2048)
+def render_prose(text: str) -> str:
+    """Prose as the model actually writes it → prose as a watch can display it.
+
+    Three cleanups, each targeting a real leak observed in live output:
+    1. Markdown artifacts (**bold**, `code`, bullet dashes) — stripped/normalised.
+    2. Delimited math spans — fully rendered (as before).
+    3. **Undelimited** LaTeX — `\\sigma^2` or `(y_i - x_i^T \\theta)^2` bare in a sentence. Models
+       emit these constantly regardless of prompt instructions, and they previously reached the
+       watch raw. Every transform used here is backslash- or brace-anchored (plus the guarded
+       script rules above), so ordinary prose — including snake_case — passes through untouched.
+    """
+    if not text:
+        return text
+
+    s = _MD_BOLD.sub(r"\1", text)
+    s = _MD_DUNDER.sub(r"\1", s)
+    s = _MD_CODE.sub(r"\1", s)
+    s = _MD_BULLET.sub("• ", s)
+
+    s = render_inline_math(s)
+
+    if "\\" in s:  # undelimited LaTeX fragments
+        s = _TRANSPOSE_RE.sub("ᵀ", s)
+        s = _strip_formatting(s)
+        s = _apply_accents(s)
+        s = _apply_fractions(s)
+        s = _apply_sqrt(s)
+        s = _apply_symbols(s)
+        # Any stray unpaired delimiters left behind by malformed model output.
+        s = s.replace("\\(", "").replace("\\)", "").replace("\\[", "").replace("\\]", "")
+
+    def sup_braced(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        mapped = _map_run(inner, _SUPERSCRIPT)
+        if mapped is not None:
+            return mapped
+        return f"^({inner})" if len(inner) > 1 else f"^{inner}"
+
+    def sub_braced(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        mapped = _map_run(inner, _SUBSCRIPT)
+        if mapped is not None:
+            return mapped
+        return f"_({inner})" if len(inner) > 1 else f"_{inner}"
+
+    s = _PROSE_SUP_BRACED.sub(sup_braced, s)
+    s = _PROSE_SUP_SINGLE.sub(lambda m: _SUPERSCRIPT.get(m.group(1), f"^{m.group(1)}"), s)
+    s = _PROSE_SUB_BRACED.sub(sub_braced, s)
+    s = _PROSE_SUB_SINGLE.sub(lambda m: _SUBSCRIPT.get(m.group(1), f"_{m.group(1)}"), s)
+
+    s = _scrub_watch_safe(s)
+    return re.sub(r"[ \t]{2,}", " ", s).strip()

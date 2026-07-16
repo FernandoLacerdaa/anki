@@ -1,10 +1,31 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git init *)",
+      "Bash(git *)",
+      "Bash(python3 *)",
+      "Bash(python *)",
+      "Bash(pip install *)",
+      "Bash(pip3 install *)",
+      "Bash(Rscript *)",
+      "Bash(npm *)",
+      "Bash(node *)",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(mkdir *)",
+      "Bash(cd *)",
+      "Bash(echo *)",
+      "Bash(ps *)",
+      "Bash(curl *)",
+      "Bash(docker compose *)",
+      "Bash(grep *)",
+      "Bash(xargs *)",
+      "Bash(unzip *)",
+      "Edit",
+      "Write",
+      "Read",
       "Skill(dataviz)",
-      "Bash(node scripts/validate_palette.js \"#86b6ef,#6da7ec,#3987e5,#2a78d6,#256abf,#1c5cab,#104281\" --mode light --ordinal)",
       "Skill(run)",
+      "Bash(node scripts/validate_palette.js \"#86b6ef,#6da7ec,#3987e5,#2a78d6,#256abf,#1c5cab,#104281\" --mode light --ordinal)",
       "Bash(curl -s http://localhost:8010/api/v1/dashboard/summary)",
       "Bash(python3 -m json.tool)",
       "Bash(curl -s http://localhost:8010/api/v1/dashboard/graph)",
@@ -12,9 +33,7 @@
       "Read(//tmp/**)",
       "Bash(python3 -c ' *)",
       "Bash(pkill -9 -f \"pip install\")",
-      "Bash(ps *)",
       "Bash(osascript -e 'quit app \"Docker Desktop\"')",
-      "Bash(docker compose *)",
       "Bash(docker run --rm -v __CMDSUB_OUTPUT__/backend:/app -w /app python:3.12-slim python -c ' *)",
       "Bash(xattr -l /Users/fernandodantas/Desktop/anki/backend/alembic/versions/06a7b50594ea_connection_opportunities.py)",
       "Bash(xattr -l /Users/fernandodantas/Desktop/anki/backend/alembic/versions/652f0ef3bc07_initial_mvp_schema.py)",
@@ -31,10 +50,8 @@
       "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate)",
       "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getblockall)",
       "Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getallowsigned)",
-      "Bash(curl *)",
       "Bash(grep -A2 \"\\\\.env$\")",
-      "Bash(export JAVA_HOME=\"/Applications/Android Studio.app/Contents/jbr/Contents/Home\")",
-      "Bash(unzip -l app/build/outputs/apk/debug/app-debug.apk)"
+      "Bash(export JAVA_HOME=\"/Applications/Android Studio.app/Contents/jbr/Contents/Home\")"
     ]
   }
 }

@@ -37,6 +37,9 @@ could fit almost any concept, it is too generic and you have failed.
 When the concept is mathematical, the mathematics is the content — not decoration on prose.
 - Put the actual notation in each block's `latex` field, as LaTeX. Prose blocks leave it null.
 - Never put a restatement of the prose into `latex`. It is the equation, not a caption.
+- Keep the prose `content` free of LaTeX commands, $-delimiters, and markdown (** or `): this is
+  displayed on a watch with no renderer. In prose, name symbols in words or plain Unicode
+  ("σ²", "the gradient of J") — ALL formal notation belongs in the `latex` field.
 - A derivation step must be a real step: state what is done and why it is allowed. "We then
   simplify" is not a step.
 - Explain WHY the expression has the structure it has. A student who can only restate a formula

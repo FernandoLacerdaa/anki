@@ -296,8 +296,17 @@ leave the code cleaner.
   accents, sums, integrals, matrices, and the probability/optimization/statistics notation the
   sprint lists. It runs at the API boundary on both the dedicated `latex` field **and** inline math
   the model sometimes embeds in prose (`\(...\)`, `$...$`) — the latter was the subtler half of the
-  bug. 32 rendering tests. The watch shows the result in a normal proportional face (monospace
-  broke the combining accents).
+  bug. The watch shows the result in a normal proportional face (monospace broke the combining
+  accents).
+
+  A second pass hardened it against the leaks live usage exposed: `render_prose` now also renders
+  **undelimited** LaTeX fragments models drop bare into sentences (`\sigma^2`, `(y_i - x_i^T
+  \theta)^2`) with guards that keep snake_case identifiers untouched; strips markdown artifacts
+  (`**bold**`, backticks, bullet dashes → •); fixes `^{\top}` (previously the nonsense `ᵗᵒᵖ`) and
+  `\sqrt{...}` → `√(...)`; and pins output to a **watch-safe BMP glyph repertoire** — Plane-1 math
+  alphanumerics like 𝔼 and the U+27E8 angle brackets are tofu boxes on most watch fonts, so they
+  fall back to `E` and ASCII `< >`. 50 rendering tests. On the watch, display equations sit in a
+  quiet rounded inset so the eye finds the formula among prose.
 - **Fixed Study Space navigation (Task 3).** "Open a space, go back, open another → nothing
   happens" was a stuck-state bug, not a NavController one: `LibraryViewModel.openSpace` set an
   `opening` flag and never cleared it, so on return every card rendered `enabled = !opening` =

@@ -7,7 +7,7 @@ probability, statistics, and piecewise. The bar is "readable on a plain-text wat
 control sequences leak through, rather than pinning an exact string.
 """
 
-from app.core.latex_render import render_inline_math, render_latex
+from app.core.latex_render import render_inline_math, render_latex, render_prose
 
 
 def _no_raw_latex(s: str) -> bool:
@@ -132,6 +132,87 @@ class TestNotationDomains:
         out = render_latex(r"f(x) = \begin{cases} 1 & x > 0 \\ 0 & x \leq 0 \end{cases}")
         assert _no_raw_latex(out)
         assert "≤" in out
+
+
+class TestWatchSafeGlyphs:
+    """Every emitted glyph must exist in a watch font. Plane-1 math alphanumerics (𝔼) and the
+    U+27E8 angle brackets render as tofu boxes on most Wear OS fonts — the 'unusual symbols'
+    failure the user reported — so the renderer is pinned to the Basic Multilingual Plane."""
+
+    def test_output_never_contains_plane1_characters(self):
+        for expr in [r"\mathbb{E}[X]", r"\mathbb{R}^n", r"\mathbb{P}(A)", r"\langle x, y \rangle"]:
+            out = render_latex(expr)
+            assert all(ord(ch) <= 0xFFFF for ch in out), f"Plane-1 glyph would be tofu: {out!r}"
+
+    def test_expectation_falls_back_to_plain_e(self):
+        assert render_latex(r"\mathbb{E}[X^2]") == "E[X²]"
+
+    def test_bmp_letterlike_sets_are_kept(self):
+        # ℝ ℕ ℤ ℚ ℙ are BMP letterlike symbols with wide font support — they stay.
+        assert render_latex(r"x \in \mathbb{R}") == "x ∈ ℝ"
+        assert render_latex(r"\mathbb{P}(A) \geq 0") == "ℙ(A) ≥ 0"
+
+    def test_angle_brackets_become_ascii(self):
+        assert render_latex(r"\langle x, y \rangle") == "< x, y >"
+
+
+class TestTransposeAndRoots:
+    def test_top_is_a_transpose_not_a_fake_exponent(self):
+        # Regression: ^{\top} used to render as ᵗᵒᵖ — "X to the power of top".
+        assert render_latex(r"X^{\top} y") == "Xᵀ y"
+        assert render_latex(r"X^\top y") == "Xᵀ y"
+
+    def test_normal_equations_with_top(self):
+        out = render_latex(r"X^{\top} X \theta = X^{\top} y")
+        assert out == "Xᵀ X θ = Xᵀ y"
+
+    def test_sqrt_argument_is_parenthesised(self):
+        assert render_latex(r"\sqrt{2\pi\sigma^2}") == "√(2πσ²)"
+
+    def test_single_char_sqrt_stays_tight(self):
+        assert render_latex(r"\sqrt{2}") == "√2"
+
+    def test_operatorname_unwraps(self):
+        assert render_latex(r"\operatorname{Var}(X) \geq 0") == "Var(X) ≥ 0"
+
+
+class TestRenderProse:
+    """Prose as the model actually writes it (the real leak): undelimited LaTeX fragments and
+    markdown artifacts previously reached the watch raw."""
+
+    def test_bare_greek_command_in_a_sentence(self):
+        out = render_prose(r"The estimator \theta minimizes the loss.")
+        assert out == "The estimator θ minimizes the loss."
+
+    def test_undelimited_expression_with_scripts(self):
+        out = render_prose(r"Setting (y_i - x_i^T \theta)^2 to zero gives the solution.")
+        assert "\\" not in out
+        assert "(yᵢ - xᵢᵀ θ)²" in out
+
+    def test_markdown_bold_and_code_are_stripped(self):
+        assert render_prose("The **key insight** is `variance`.") == "The key insight is variance."
+
+    def test_bullet_dashes_become_bullets(self):
+        assert render_prose("- first\n- second") == "• first\n• second"
+
+    def test_snake_case_identifiers_survive(self):
+        # `_` only converts when it terminates a token (x_i), never inside snake_case.
+        text = "The content_type and study_space_id fields are unchanged."
+        assert render_prose(text) == text
+
+    def test_subscript_at_token_end_converts(self):
+        assert render_prose("Compare x_i with x_j for each pair.") == "Compare xᵢ with xⱼ for each pair."
+
+    def test_caret_scripts_convert_in_prose(self):
+        assert render_prose("The variance sigma^2 grows as n^3.") == "The variance sigma² grows as n³."
+
+    def test_plain_prose_is_untouched(self):
+        text = "An ordinary sentence with no mathematics at all."
+        assert render_prose(text) == text
+
+    def test_stray_unpaired_delimiters_are_cleaned(self):
+        out = render_prose(r"The value \(\sigma^2 grows without bound.")
+        assert "\\" not in out and "σ²" in out
 
 
 class TestInlineMathInProse:
