@@ -108,6 +108,10 @@ def client(tmp_path, monkeypatch):
     # real dev SQLite file and a real (unreachable, in tests) MinIO endpoint.
     monkeypatch.setattr("app.pipeline.ingest.SessionLocal", TestSession)
     monkeypatch.setattr("app.pipeline.ingest.get_storage_client", lambda: fake_storage)
+    # Study-space deletion purges on a worker thread too, resolving its own session and storage
+    # client the same way — redirect them for the same reason.
+    monkeypatch.setattr("app.pipeline.study_space.deletion.SessionLocal", TestSession)
+    monkeypatch.setattr("app.pipeline.study_space.deletion.get_storage_client", lambda: fake_storage)
 
     with TestClient(app) as test_client:
         test_client.fake_storage = fake_storage

@@ -5,7 +5,9 @@ import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
 import com.anki.wearos.data.api.dto.SkipResponseDto
+import com.anki.wearos.data.api.dto.StudySpaceCardDto
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -33,4 +35,18 @@ interface AnkiApiService {
 
     @GET("api/v1/dashboard/summary")
     suspend fun getDashboardSummary(): DashboardSummaryDto
+
+    // --- Study Spaces (IMPROVEMENTS.md) ---
+
+    /** The Study Library — one lightweight card per space. The watch's home screen. */
+    @GET("api/v1/study-spaces")
+    suspend fun listStudySpaces(): List<StudySpaceCardDto>
+
+    /** "Teach me next, inside THIS space." Serves a precomputed opportunity — instant, no LLM. */
+    @POST("api/v1/study-spaces/{id}/next")
+    suspend fun nextInSpace(@Path("id") id: String): NotificationDto
+
+    /** Safe deletion — returns 202 immediately; the backend purges asynchronously. */
+    @DELETE("api/v1/study-spaces/{id}")
+    suspend fun deleteStudySpace(@Path("id") id: String): retrofit2.Response<Unit>
 }

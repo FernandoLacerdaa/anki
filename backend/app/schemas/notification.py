@@ -29,7 +29,7 @@ class NotificationResponse(BaseModel):
 
 
 class InteractionRequest(BaseModel):
-    interaction_type: str  # dismiss | save_for_later | teach_me_more | show_another_analogy | too_easy | too_difficult | not_relevant
+    interaction_type: str  # teach_me_more | show_another_analogy | not_relevant | dismiss
 
 
 class InteractionResponse(BaseModel):

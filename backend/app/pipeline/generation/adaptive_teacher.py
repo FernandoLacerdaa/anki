@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.llm.base import GenerationRequest
 from app.core.llm.factory import get_llm_client
 from app.core.retry import retry_async
-from app.db.models import Concept, ConceptEdge, ConnectionOpportunity, ReviewLog, ReviewState
+from app.db.models import Concept, ConceptEdge, ExpansionOpportunity, ReviewLog, ReviewState
 from app.pipeline.extraction.schemas import MATHEMATICAL_NODE_TYPES
 from app.pipeline.generation.schemas import TEACHING_BLOCK_TYPES, TEACHING_RESPONSE_JSON_SCHEMA, TeachingResponse
 from app.pipeline.generation.strategy_selector import StrategySelection, select_strategy
@@ -64,22 +64,24 @@ def _related_concepts_context(db: Session, concept: Concept) -> list[str]:
     return context
 
 
-def _connection_opportunities_context(db: Session, concept_id: str) -> list[str]:
-    opportunities = (
-        db.query(ConnectionOpportunity)
-        .filter(
-            or_(ConnectionOpportunity.concept_a_id == concept_id, ConnectionOpportunity.concept_b_id == concept_id),
-            ConnectionOpportunity.status.in_(["pending", "approved"]),
-        )
+def _expansion_context(db: Session, concept_id: str) -> list[str]:
+    """Surrounding knowledge worth teaching about THIS concept, beyond the notes (FEATURES.md).
+
+    This replaces the old cross-document connection context. The difference is the whole point of
+    the refactor: instead of feeding the Teacher Agent "here is a concept from another PDF that
+    happens to be similar", it feeds "here is the hidden assumption / geometric reading / failure
+    mode of the concept you are teaching right now" — expertise about the current material, not
+    an accidental overlap with previous material. Highest educational value first; not-yet-taught
+    expansions preferred so the professor keeps adding new depth rather than repeating itself.
+    """
+    expansions = (
+        db.query(ExpansionOpportunity)
+        .filter(ExpansionOpportunity.concept_id == concept_id, ExpansionOpportunity.status == "pending")
+        .order_by(ExpansionOpportunity.taught.asc(), ExpansionOpportunity.educational_value.desc())
+        .limit(4)
         .all()
     )
-    context = []
-    for opportunity in opportunities:
-        other_id = opportunity.concept_b_id if opportunity.concept_a_id == concept_id else opportunity.concept_a_id
-        other = db.get(Concept, other_id)
-        if other:
-            context.append(f"{other.name}: {opportunity.evidence} (teaching angle: {opportunity.suggested_teaching_angle})")
-    return context
+    return [f"[{e.expansion_type}] {e.title}: {e.insight} (angle: {e.teaching_angle})" for e in expansions]
 
 
 def _recent_review_history_context(db: Session, user_id: str, concept_id: str, limit: int = 5) -> list[str]:
@@ -168,7 +170,7 @@ async def generate_teaching_response(
 
     review_state = db.query(ReviewState).filter(ReviewState.user_id == user_id, ReviewState.concept_id == concept_id).first()
     related = _related_concepts_context(db, concept)
-    connections = _connection_opportunities_context(db, concept_id)
+    expansions = _expansion_context(db, concept_id)
     history = _recent_review_history_context(db, user_id, concept_id)
 
     context_lines = [
@@ -181,7 +183,8 @@ async def generate_teaching_response(
         f"Student model: {_student_model_context(review_state)}",
         f"Orchestrator context: {_orchestrator_context(decision)}",
         f"Related concepts in the graph: {', '.join(related) if related else 'none yet'}",
-        f"Discovered cross-document connections: {'; '.join(connections) if connections else 'none yet'}",
+        "Surrounding knowledge a great professor would add (from the Knowledge Expansion Engine — "
+        f"expertise about THIS concept, beyond the notes): {'; '.join(expansions) if expansions else 'none yet'}",
         f"Recent responses on this concept (oldest to newest): {', '.join(history) if history else 'none — first exposure'}",
     ]
 

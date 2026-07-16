@@ -120,7 +120,9 @@ Curiosity engine and long-term memory persistence (§6, §8) remain designed-but
 - "Challenge" is a valid candidate type with no content generator behind it yet (no dedicated Application/Challenge content_type exists — Step1 roadmap V1); the orchestrator can select it, but nothing renders it until the Teacher Agent gains that capability.
 - Only a lightweight queue-size guard exists against unbounded notification growth (see the FINAL_STEP section below) — full quiet-hours/daily-cap logic (§7) isn't implemented.
 
-## Connection Discovery Engine (Step 4 Milestone 3)
+## Connection Discovery Engine (Step 4 Milestone 3) — superseded by Knowledge Expansion
+
+> **Retired from the active loop** by the Knowledge Expansion Engine (see "Knowledge Expansion" below). The `/connections/*` API and `app/pipeline/connection_discovery/` still work and are still tested, but the scheduler and Teacher Agent no longer use them: cross-document connections are now opt-in and rare, per FEATURES.md. The rest of this section describes the original design.
 
 `GET /connections/discover` proactively finds educational relationships the student probably hasn't noticed — e.g. "PCA and least squares both rely on eigenvectors and projections" when those were uploaded in unrelated documents weeks apart. This is knowledge synthesis, not retrieval: it's a separate, self-contained pipeline (`app/pipeline/connection_discovery/`) that doesn't feed into the Milestone 2 orchestrator yet (deliberately out of scope — see below), and produces a queue of *opportunities* for a future Teacher Agent to eventually turn into lessons, not lessons themselves.
 
@@ -275,3 +277,170 @@ settings layer for the whole suite, which holds no matter how a module imported 
   scope since Step 1 — not a new gap introduced now); CORS unconfigured (correctly not needed yet
   — the only browser client is the same-origin dashboard); WearOS/Android network layer has no
   offline retry queue (documented in each README, not silently missing).
+
+## UX & stability polish (CORRECT)
+
+A quality/usability sprint, not a feature one — remove clutter, fix two real defects at the root,
+leave the code cleaner.
+
+- **Trimmed the interaction set (Task 1).** "Too easy", "Too difficult", and "Save for later" are
+  gone — UI, callbacks, backend mappings, the `_TOO_EASY_RESPONSE_TIME_MS` special case, and their
+  two exclusively-about-them tests. What remains is the minimal set that drives learning: *Teach me
+  more*, *Another analogy*, *Not relevant*, *Dismiss* (plus Skip). A side effect worth noting: with
+  the grading interactions removed, grading now happens **only** through the review contract, which
+  is cleaner — the watch chips are engagement signals, not a second grading path.
+- **Fixed math rendering (Task 2).** The root cause was never the pipeline (LaTeX is preserved end
+  to end) — it was that nothing converted it for a display that can't typeset, so the watch showed
+  raw `\hat\theta = (X^TX)^{-1}X^Ty`. New `app/core/latex_render.py` is a lightweight, dependency-
+  free, memoized LaTeX→Unicode renderer (`θ̂ = (XᵀX)⁻¹Xᵀy`): Greek, super/subscripts, fractions,
+  accents, sums, integrals, matrices, and the probability/optimization/statistics notation the
+  sprint lists. It runs at the API boundary on both the dedicated `latex` field **and** inline math
+  the model sometimes embeds in prose (`\(...\)`, `$...$`) — the latter was the subtler half of the
+  bug. 32 rendering tests. The watch shows the result in a normal proportional face (monospace
+  broke the combining accents).
+- **Fixed Study Space navigation (Task 3).** "Open a space, go back, open another → nothing
+  happens" was a stuck-state bug, not a NavController one: `LibraryViewModel.openSpace` set an
+  `opening` flag and never cleared it, so on return every card rendered `enabled = !opening` =
+  disabled. The flag describes a transient action, so it's now reset before navigating — the fix
+  is one line in the right place, not a workaround. The library ViewModel is retained across the
+  back stack (correct), so the state simply had to stop lying about being mid-open.
+- **Cleanup (Task 6).** Removed the dead `HomeScreen`/`HomeViewModel` (orphaned when the Library
+  became the watch's start destination) and simplified the interaction handler now that no
+  interaction carries a response time.
+
+## Study Spaces, precompute-first serving & safe deletion (IMPROVEMENTS)
+
+`IMPROVEMENTS.md` made three changes on top of the FEATURES work: a product reframing (**Study
+Spaces**), a hard **performance mandate** (the watch must never wait for AI), and **safe deletion**.
+
+**Uploaded PDFs are now Study Spaces** — one coherent learning context each. The model row stays
+`Document` (to avoid churning every API and test that references it), but a Study Space *is* a
+document with AI metadata, and its `id` is now a scope key:
+
+- **The graph is scoped per space.** Dedup no longer merges concepts across documents
+  (`ConceptResolver(study_space_id=...)`): a "Gradient Descent" in your ML space and one in your
+  Optimization space stay separate nodes, because each space is its own context. This also makes
+  deletion clean — a concept belongs to exactly one space, so removing a space can never orphan
+  another. (Cross-chunk dedup *within* a space still works.)
+- **The orchestrator reasons only inside the chosen space.** `select_next(study_space_id=...)`
+  filters candidates to that space, so "teach me next" in Linear Algebra never surfaces a
+  Probability concept.
+- **AI metadata, generated once at ingestion, stored permanently** (`pipeline/study_space/
+  metadata.py`): a real title (≤6 words, *"Maximum Likelihood Estimation in Linear Models"*, not
+  `mle_lecture.pdf`), one-line description, subject, difficulty, estimated duration, dominant
+  topics, and a denormalized concept count. Never recomputed per request — the library must stay
+  instant.
+
+**The Study Library** (`GET /api/v1/study-spaces`) is one lightweight card per space (title,
+subject, difficulty, concept count, last-studied) — a single indexed query, tiny payload, no
+graph or previews. The Wear OS app now opens directly into it; tapping a space calls
+`POST /study-spaces/{id}/next`.
+
+**Performance: the watch path makes no synchronous LLM call.** This was the biggest latency win.
+`serve_next_notification` ranks candidates deterministically (pure SQL) and serves the
+highest-ranked concept that already has a **pre-generated** teaching opportunity in the pool — an
+instant DB read wrapped in a notification, no model call. It only falls back to live generation
+when the pool is genuinely empty. Measured on the real stack: `POST /study-spaces/{id}/next`
+returned a full lesson in **~70 ms**, `served_from: precomputed_pool`. The old
+`/notifications/generate` now uses the same fast path. "The professor already knows what to teach
+next," rather than "the app is generating something…".
+
+**Safe deletion** (`DELETE /api/v1/study-spaces/{id}`, `pipeline/study_space/deletion.py`) is
+split for responsiveness: the request **marks** the space deleted and stamps `deleted_at`
+instantly (it leaves the library at once, HTTP 202), then a background task **purges** storage,
+chunks, concepts, edges, opportunities, expansions, student-model rows, and notifications in one
+transaction that rolls back on failure — so a crash mid-cleanup leaves the space
+marked-deleted-and-retryable, never half-gone. Because the graph is space-scoped, "preserve
+genuinely shared objects" is automatic: the only shared row is the `User`, which is never touched.
+
+**Already satisfied by earlier passes** (verified, not rebuilt): the teaching-opportunity
+abstraction replacing "insight", many opportunities generated at ingestion and served rather than
+regenerated, Skip moving to a different strategy each press, math as a first-class citizen, and
+"don't connect PDFs just because they share an account" (connection discovery was retired for the
+Knowledge Expansion Engine).
+
+**Known limitations, stated rather than hidden:**
+- Serving is precompute-first, but a *brand-new* space whose opportunity pool hasn't finished
+  generating still falls back to one live LLM call for the first lesson. The pool fills at
+  ingestion and via the background worker; the fallback exists so a cold space still works, at the
+  cost of that one call's latency.
+- The precomputed opportunity served is the best *available* one for the top-ranked concept, not
+  necessarily the exact `content_type` the orchestrator would have generated live — a deliberate
+  trade of perfect specificity for zero latency. Skip still guarantees a genuinely different angle.
+- Metadata quality is the LLM's; a space whose generation failed shows a cleaned-up filename and a
+  zero-ish concept count until re-run. There's no automatic metadata backfill job yet.
+
+## Knowledge Expansion — teaching beyond the notes (FEATURES)
+
+`FEATURES.md` asked for one architectural change on top of the OPUS work: stop treating
+"connecting uploaded documents" as the way to deepen learning, and start treating "expanding the
+current document with the professor's own expertise" as it. The reasoning is educational, not
+technical — as more documents accumulate, cross-document search increasingly manufactures weak,
+forced, or accidental overlaps, and that is not how an excellent professor teaches. A great
+professor does not thumb through every notebook you've ever written looking for coincidences; they
+expand the current lesson from deep subject knowledge.
+
+**The Knowledge Expansion Engine** (`app/pipeline/knowledge_expansion/`) replaces the Connection
+Discovery Engine in the continuous loop. For a concept the student is learning, it asks an expert
+LLM: *"What valuable knowledge surrounding this topic would an outstanding professor naturally
+teach that is NOT written in these notes?"* — hidden intuition, mathematical motivation, a
+derivation, the assumptions the result quietly rests on, its failure modes, a geometric or
+probabilistic reading, a surprising consequence, a deeper abstraction (21 expansion types in
+`types.py`). Each becomes an `ExpansionOpportunity` (one concept, not a pair) that the Teacher
+Agent turns into content when it teaches that concept.
+
+The contrast with what it replaces is the whole point:
+
+| | Connection Discovery (old) | Knowledge Expansion (new) |
+|---|---|---|
+| Unit | a *pair* of concepts from different documents | *one* concept from the current material |
+| Source of value | accidental similarity between separate PDFs | the LLM's subject expertise |
+| Other documents | scanned for overlap | ignored entirely |
+| Degrades as documents pile up? | yes (more forced coincidences) | no |
+
+What stays deterministic (same discipline as the orchestrator): *which* concepts get expanded
+(highest graph degree first, fewest-existing-expansions preferred so coverage spreads), dedup by
+`(concept, expansion_type)`, and the value floor. What is legitimately the LLM's: the surrounding
+knowledge itself — FEATURES.md is explicit that the expertise should come from the model, so unlike
+connection discovery (where the LLM only *validated* a deterministic search) it genuinely proposes,
+and the engine bounds, filters, deduplicates, and ranks that expertise.
+
+- **Wired in three places.** Ingestion runs an expansion pass as its final, non-fatal stage (a
+  concept's very first lesson can already go beyond the source); the scheduler runs it a few times
+  a day (replacing the connection-discovery tick); and the Teacher Agent pulls a concept's
+  pending expansions into its generation context (replacing the cross-document connection context)
+  — so "expand the current document" reaches the student through the same generation path the old
+  connections used.
+- **API:** `POST /expansions/run` (a pass over the most central concepts), `POST
+  /expansions/concepts/{id}` (expand one on demand), `GET /expansions/pending`, `GET
+  /expansions/concepts/{id}`, `POST /expansions/{id}/reject`. On real data a single run expanded
+  the 3 most central concepts into 12 distinct expansions (hidden intuition, mathematical
+  motivation, failure mode, computational interpretation, historical context); a second run
+  expanded 3 *different* concepts, never duplicating.
+- **`approximates`** joins the mathematical relation vocabulary (FEATURES.md), alongside the
+  `derives_from`/`depends_on`/`special_case_of`/`equivalent_to`/`introduces_assumption` from the
+  OPUS pass.
+
+**What was already done** (OPUS pass, not redone): mathematics as a first-class graph citizen with
+verbatim LaTeX and typed nodes; the strategy-first Teacher Agent that chooses *how* to teach before
+generating; Skip producing a genuinely different teaching strategy each press; and the
+teaching-opportunity abstraction replacing the single "insight". FEATURES.md restates these; the
+implementation from the OPUS section above already satisfies them.
+
+**Deliberately kept, not deleted:** the `connection_opportunities` table, the `/connections` API,
+and the four connection-discovery test files. FEATURES.md says cross-document connections should
+become "extremely rare", not impossible — so the capability remains reachable on request, just
+removed from the automatic loop, rather than destroying working, tested code and its data.
+
+**Known limitations, stated rather than hidden:**
+- Expansion quality is the LLM's subject knowledge, and it can be confidently wrong. The engine
+  filters on the model's *own* `already_in_notes` and `educational_value` self-assessments and a
+  value floor, but does not independently verify that an expansion is correct — there is no
+  fact-checking pass. For mathematical claims this matters; a verification step is the obvious
+  next addition and is not implemented.
+- "Educational value" is the model's estimate, used only for ranking with deterministic
+  tie-breaks. It is not calibrated against whether the student actually learned more — that needs
+  the real usage data `FINAL_STEP` asked for and this sandbox cannot provide.
+- Expansions are generated per concept from its name, summary, and notation, not from the full
+  source text of the chunk it came from — so a concept whose summary is thin gives the model less
+  to expand from. Feeding the originating chunk text would help and is not wired in yet.

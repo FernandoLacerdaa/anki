@@ -27,6 +27,7 @@ MATHEMATICAL_RELATION_TYPES = [
     "special_case_of",
     "equivalent_to",
     "introduces_assumption",
+    "approximates",  # A is an approximation of B under stated conditions (FEATURES.md)
 ]
 
 RELATION_TYPES = CONCEPTUAL_RELATION_TYPES + MATHEMATICAL_RELATION_TYPES

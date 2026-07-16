@@ -70,6 +70,8 @@ it does, rather than only that it exists:
 - equivalent_to: A and B are the same statement under stated conditions
 - introduces_assumption: A introduces an assumption B that its validity rests on (often the
   single most educationally valuable edge in the graph, and the one most often left implicit)
+- approximates: A is an approximation of B under stated conditions (e.g. a first-order Taylor
+  expansion approximating a function near a point)
 
 Only propose edges between objects extracted from this same chunk. If the text contains no clear
 educational object, return an empty concepts list rather than forcing one."""

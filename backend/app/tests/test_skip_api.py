@@ -191,9 +191,9 @@ def test_skip_records_an_engagement_signal_not_a_grade(client, monkeypatch):
         assert state.json()["knowledge_state"] in {"unknown", "seen"}
 
 
-def test_blocks_carry_latex_through_to_the_client(client, monkeypatch):
-    # The notation has to actually reach the watch — before this iteration it never left the
-    # backend at all.
+def test_blocks_carry_rendered_math_through_to_the_client(client, monkeypatch):
+    # The notation must reach the watch already rendered to Unicode (CORRECT.md Task 2), not as
+    # raw LaTeX the watch would show as unreadable control sequences.
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
     _seed(client)
 
@@ -201,7 +201,9 @@ def test_blocks_carry_latex_through_to_the_client(client, monkeypatch):
     formula_blocks = [block for block in body["blocks"] if block["block_type"] == "formula"]
 
     assert formula_blocks
-    assert formula_blocks[0]["latex"] == r"\hat\theta = (X^TX)^{-1}X^Ty"
+    latex = formula_blocks[0]["latex"]
+    assert "\\" not in latex, "raw LaTeX leaked to the client instead of rendered Unicode"
+    assert "θ" in latex and "ᵀ" in latex and "⁻¹" in latex  # θ̂ = (XᵀX)⁻¹Xᵀy
 
 
 def test_notification_queue_status_vocabulary_includes_skipped(client, monkeypatch):

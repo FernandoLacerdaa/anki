@@ -22,22 +22,21 @@ sealed interface ContentUiState {
     data class Error(val message: String) : ContentUiState
 }
 
-/** FINAL_STEP Part 4's exact interaction vocabulary — every tap is a network call to
- * /notifications/{id}/interact, which is the ONLY place these interactions are interpreted
- * (the Student Model update happens entirely server-side). This ViewModel never grades
- * anything itself.
+/** The interaction vocabulary — every tap is a network call to /notifications/{id}/interact, the
+ * ONLY place these are interpreted (the Student Model update happens entirely server-side). This
+ * ViewModel never grades anything itself.
  *
- * Skip is deliberately NOT in this enum: it is not an interaction that grades or dismisses, it
- * is a request for another angle on the same material, and it has its own endpoint. Folding it
- * in here would have made it a seventh way of saying "done with this". */
+ * Deliberately minimal (CORRECT.md Task 1): "Too easy", "Too difficult" and "Save for later" were
+ * removed — they added taps and cognitive load on a watch without enough educational payoff. What
+ * remains is what genuinely drives learning: ask for more, ask for another angle, or move on.
+ *
+ * Skip is NOT here — it is a request for a different teaching strategy on the same material, with
+ * its own endpoint, not a way of saying "done with this". */
 enum class InteractionType(val apiValue: String, val label: String) {
-    DISMISS("dismiss", "Dismiss"),
-    SAVE_FOR_LATER("save_for_later", "Save for later"),
     TEACH_ME_MORE("teach_me_more", "Teach me more"),
     SHOW_ANOTHER_ANALOGY("show_another_analogy", "Another analogy"),
-    TOO_EASY("too_easy", "Too easy"),
-    TOO_DIFFICULT("too_difficult", "Too difficult"),
     NOT_RELEVANT("not_relevant", "Not relevant"),
+    DISMISS("dismiss", "Dismiss"),
 }
 
 @HiltViewModel

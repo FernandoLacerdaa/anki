@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -91,10 +90,10 @@ fun ContentCardScreen(
 
 /** A block's prose, plus its notation when it has any.
  *
- * There is no LaTeX typesetting engine on the watch, so the notation is shown verbatim in a
- * monospace face rather than rendered. That is a deliberate, stated limitation and still a large
- * improvement on the previous behaviour, where mathematics never left the backend at all: a
- * student can read `\hat\theta = (X^TX)^{-1}X^Ty` and know exactly which estimator is meant. */
+ * The `latex` field arrives already rendered to Unicode by the backend (CORRECT.md Task 2) — e.g.
+ * `θ̂ = (XᵀX)⁻¹Xᵀy`, not raw `\hat\theta = ...`. So it's shown in the normal proportional face,
+ * centered and emphasized as a display equation: a monospace face would break the combining
+ * accents (the hat over θ) and read like code rather than mathematics. */
 @Composable
 private fun TeachingBlock(block: TeachingBlockDto) {
     // A Column, not two loose Texts: a ScalingLazyColumn item is a single layout slot, so two
@@ -104,9 +103,10 @@ private fun TeachingBlock(block: TeachingBlockDto) {
         block.latex?.takeIf { it.isNotBlank() }?.let { latex ->
             Text(
                 latex,
-                style = MaterialTheme.typography.body2.copy(fontFamily = FontFamily.Monospace),
+                style = MaterialTheme.typography.body1,
                 color = MaterialTheme.colors.secondary,
-                modifier = Modifier.padding(vertical = 2.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
         }
     }

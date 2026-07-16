@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.core.default_user import get_or_create_default_user
 from app.db.base import SessionLocal
 from app.db.models import NotificationQueueItem
-from app.pipeline.connection_discovery.pipeline import discover_connections
+from app.pipeline.knowledge_expansion.engine import run_knowledge_expansion
 from app.pipeline.notification.engine import generate_notification
 
 logger = structlog.get_logger()
@@ -27,7 +27,10 @@ logger = structlog.get_logger()
 # context this scaffold doesn't track. This just stops the worker from generating a new
 # notification every tick if the student hasn't looked at the last one yet.
 MAX_QUEUED_NOTIFICATIONS = 3
-CONNECTION_DISCOVERY_EVERY_N_TICKS = 24  # with the default 20-minute tick, roughly once/day
+# The continuous background enrichment is now Knowledge Expansion (FEATURES.md), not cross-document
+# Connection Discovery: each pass deepens the student's understanding of concepts they're already
+# learning, rather than hunting for overlap between separate documents.
+KNOWLEDGE_EXPANSION_EVERY_N_TICKS = 12  # with the default 20-minute tick, a few times a day
 
 
 def _run_notification_tick() -> None:
@@ -54,20 +57,20 @@ def _run_notification_tick() -> None:
         db.close()
 
 
-def _run_connection_discovery_tick() -> None:
+def _run_knowledge_expansion_tick() -> None:
     db = SessionLocal()
     try:
         user = get_or_create_default_user(db)
-        _created, metrics = asyncio.run(discover_connections(db, user.id))
-        logger.info("scheduler.connection_discovery_tick", **metrics)
+        _created, metrics = asyncio.run(run_knowledge_expansion(db, user.id))
+        logger.info("scheduler.knowledge_expansion_tick", **metrics)
     except Exception as exc:  # noqa: BLE001 - same rationale as above
-        logger.error("scheduler.connection_discovery_tick_failed", error=str(exc))
+        logger.error("scheduler.knowledge_expansion_tick_failed", error=str(exc))
     finally:
         db.close()
 
 
-def _make_connection_discovery_countdown():
-    """Runs connection discovery every Nth notification tick rather than on its own APScheduler
+def _make_expansion_countdown():
+    """Runs knowledge expansion every Nth notification tick rather than on its own APScheduler
     interval — deliberately simple (one scheduler, one job, a counter) over two independently
     configured jobs, since this worker has exactly one process and no concurrency to coordinate."""
     tick_count = 0
@@ -76,8 +79,8 @@ def _make_connection_discovery_countdown():
         nonlocal tick_count
         tick_count += 1
         _run_notification_tick()
-        if tick_count % CONNECTION_DISCOVERY_EVERY_N_TICKS == 0:
-            _run_connection_discovery_tick()
+        if tick_count % KNOWLEDGE_EXPANSION_EVERY_N_TICKS == 0:
+            _run_knowledge_expansion_tick()
 
     return tick
 
@@ -89,7 +92,7 @@ if __name__ == "__main__":
     scheduler = BlockingScheduler()
     first_run = datetime.now(timezone.utc) + timedelta(minutes=settings.scheduler_interval_minutes)
     scheduler.add_job(
-        _make_connection_discovery_countdown(),
+        _make_expansion_countdown(),
         "interval",
         minutes=settings.scheduler_interval_minutes,
         start_date=first_run,  # first tick fires after one full interval, not immediately at boot

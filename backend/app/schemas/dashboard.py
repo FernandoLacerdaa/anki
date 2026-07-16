@@ -38,8 +38,14 @@ class DashboardSummary(BaseModel):
     curiosity_avg: float
     misconceptions_open: int
     misconceptions_resolved: int
+    # Cross-document connections — superseded by knowledge expansion (FEATURES.md) but still
+    # reported for the rare deliberately-requested connection.
     connections_discovered_total: int
     connections_pending: int
     connections_approved: int
+    # Knowledge Expansion (FEATURES.md): surrounding knowledge queued to deepen the student's
+    # understanding of concepts they're already learning.
+    expansions_total: int
+    expansions_pending: int
     knowledge_gaps: list[KnowledgeGap]
     recently_mastered: list[RecentlyMasteredConcept]

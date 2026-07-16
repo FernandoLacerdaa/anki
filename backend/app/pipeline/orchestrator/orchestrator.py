@@ -16,16 +16,20 @@ class OrchestratorDecision(BaseModel):
 
 
 def rank_candidates(
-    db: Session, user_id: str, now: datetime | None = None, weights: ScoringWeights | None = None
+    db: Session,
+    user_id: str,
+    now: datetime | None = None,
+    weights: ScoringWeights | None = None,
+    study_space_id: str | None = None,
 ) -> list[ScoreBreakdown]:
     """Deterministic candidate generation + scoring, sorted highest-to-lowest. Ties break on
     (concept_id, content_type) — an arbitrary but *stable* key — so identical inputs always
     produce an identical order, per Milestone2's determinism requirement, regardless of
-    incidental DB row-return order."""
+    incidental DB row-return order. `study_space_id` scopes the decision to one Study Space."""
     now = now or datetime.now(timezone.utc)
     weights = weights or ScoringWeights()
 
-    candidates = generate_candidates(db, user_id, now)
+    candidates = generate_candidates(db, user_id, now, study_space_id)
     cognitive_load = compute_cognitive_load(db, user_id)
 
     breakdowns = [score_candidate(db, user_id, candidate, now, weights, cognitive_load) for candidate in candidates]
@@ -34,12 +38,17 @@ def rank_candidates(
 
 
 def select_next(
-    db: Session, user_id: str, now: datetime | None = None, weights: ScoringWeights | None = None
+    db: Session,
+    user_id: str,
+    now: datetime | None = None,
+    weights: ScoringWeights | None = None,
+    study_space_id: str | None = None,
 ) -> OrchestratorDecision | None:
     """The orchestrator's single entrypoint (Step4 Milestone2): decides WHAT to teach next.
-    Never generates content — that's the Teacher Agent's job (Step2/3), untouched here."""
+    Never generates content — that's the Teacher Agent's job (Step2/3), untouched here.
+    `study_space_id` confines the decision to the Study Space the student chose (IMPROVEMENTS.md)."""
     now = now or datetime.now(timezone.utc)
-    ranked = rank_candidates(db, user_id, now, weights)
+    ranked = rank_candidates(db, user_id, now, weights, study_space_id)
     if not ranked:
         return None
 

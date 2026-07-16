@@ -4,14 +4,34 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
+from app.core.latex_render import render_inline_math, render_latex
 from app.db.models import ContentItem, NotificationQueueItem
 from app.dependencies import get_db
-from app.pipeline.notification.engine import generate_notification
+from app.pipeline.notification.engine import serve_next_notification
 from app.pipeline.notification.interactions import INTERACTION_TO_RESPONSE_TYPE, handle_interaction
 from app.pipeline.notification.skip import skip_notification
 from app.schemas.notification import InteractionRequest, InteractionResponse, NotificationResponse, SkipResponse
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
+
+
+def _render_blocks(blocks: list[dict]) -> list[dict]:
+    """Render math to Unicode for display (CORRECT.md Task 2). Two places carry notation: the
+    dedicated `latex` field, and inline math the Teacher Agent sometimes embeds in the prose
+    `content` (`\\(...\\)`, `$...$`) — both are rendered, or the inline case would still reach the
+    watch as raw LaTeX. Done at the presentation boundary (the stored payload keeps raw LaTeX as
+    the source of truth) and memoized, so it adds no meaningful latency."""
+    rendered = []
+    for block in blocks:
+        latex = block.get("latex")
+        rendered.append(
+            {
+                **block,
+                "content": render_inline_math(block.get("content", "")),
+                "latex": render_latex(latex) if latex else None,
+            }
+        )
+    return rendered
 
 
 def _to_response(db: Session, notification: NotificationQueueItem) -> NotificationResponse:
@@ -22,8 +42,8 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
         status=notification.status,
         concept_id=content_item.concept_id,
         content_type=content_item.content_type,
-        headline=payload.get("headline", ""),
-        blocks=payload.get("blocks", []),
+        headline=render_inline_math(payload.get("headline", "")),
+        blocks=_render_blocks(payload.get("blocks", [])),
         grounding=content_item.grounding,
         strategy=content_item.strategy,
         reason=json.loads(notification.reason) if notification.reason else {},
@@ -32,11 +52,13 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
 
 
 @router.post("/generate", response_model=NotificationResponse, status_code=201)
-async def generate(db: Session = Depends(get_db)) -> NotificationResponse:
-    """The continuous learning loop's generation half (FINAL_STEP Part 5): orchestrator decides,
-    Teacher Agent generates, result is queued with a structured explanation (Part 4)."""
+async def generate(study_space_id: str | None = None, db: Session = Depends(get_db)) -> NotificationResponse:
+    """"Teach me next." Precompute-first (IMPROVEMENTS.md): serves a pre-generated teaching
+    opportunity from the pool without a synchronous LLM call in the common case, falling back to
+    live generation only when the pool is empty. Pass `study_space_id` to scope to one space (the
+    watch does, via `/study-spaces/{id}/next`); omit it for a global pick."""
     user = get_or_create_default_user(db)
-    notification = await generate_notification(db, user.id)
+    notification = await serve_next_notification(db, user.id, study_space_id=study_space_id)
     if notification is None:
         raise HTTPException(status_code=404, detail="No eligible candidate right now")
     return _to_response(db, notification)
@@ -105,8 +127,9 @@ async def skip(notification_id: str, db: Session = Depends(get_db)) -> SkipRespo
 @router.post("/{notification_id}/interact", response_model=InteractionResponse)
 async def interact(notification_id: str, request: InteractionRequest, db: Session = Depends(get_db)) -> InteractionResponse:
     """The continuous learning loop's feedback half (FINAL_STEP Part 5): every interaction type
-    (dismiss/save_for_later/teach_me_more/show_another_analogy/too_easy/too_difficult/
-    not_relevant) feeds back into the Student Model (Part 4)."""
+    (teach_me_more / show_another_analogy / not_relevant / dismiss) feeds back into the Student
+    Model (Part 4). Grading interactions ("Too easy"/"Too difficult") were removed — CORRECT.md
+    Task 1 — so grading now happens only through the review contract, not through the watch chips."""
     if request.interaction_type not in INTERACTION_TO_RESPONSE_TYPE:
         raise HTTPException(status_code=400, detail=f"Unknown interaction_type: {request.interaction_type}")
 

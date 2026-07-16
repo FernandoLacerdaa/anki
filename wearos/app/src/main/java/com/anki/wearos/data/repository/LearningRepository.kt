@@ -6,6 +6,7 @@ import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
 import com.anki.wearos.data.api.dto.SkipResponseDto
+import com.anki.wearos.data.api.dto.StudySpaceCardDto
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +28,14 @@ class LearningRepository @Inject constructor(
         api.interact(notificationId, InteractionRequestDto(interactionType))
 
     suspend fun skip(notificationId: String): SkipResponseDto = api.skip(notificationId)
+
+    suspend fun listStudySpaces(): List<StudySpaceCardDto> = api.listStudySpaces()
+
+    suspend fun nextInSpace(studySpaceId: String): NotificationDto = api.nextInSpace(studySpaceId)
+
+    suspend fun deleteStudySpace(studySpaceId: String) {
+        api.deleteStudySpace(studySpaceId)
+    }
 
     suspend fun getDashboardSummary(): DashboardSummaryDto = api.getDashboardSummary()
 }

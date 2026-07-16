@@ -15,6 +15,8 @@ class FakeLLMClient:
         self.extraction_calls = 0
         self.teacher_calls = 0
         self.opportunity_calls = 0
+        self.expansion_calls = 0
+        self.metadata_calls = 0
 
     async def generate(self, request: GenerationRequest):
         raise NotImplementedError("not used by this pipeline slice")
@@ -92,6 +94,44 @@ class FakeLLMClient:
                 "grounding": "inferred",
             }
 
+        # Study Space metadata (IMPROVEMENTS.md) — one call at ingestion.
+        if properties == {"title", "description", "subject", "difficulty", "estimated_duration_minutes", "dominant_topics"}:
+            self.metadata_calls += 1
+            return {
+                "title": "Gradient Descent Foundations",
+                "description": "How gradient descent optimizes via the chain rule.",
+                "subject": "Machine Learning",
+                "difficulty": "intermediate",
+                "estimated_duration_minutes": 45,
+                "dominant_topics": ["optimization", "calculus"],
+            }
+
+        # The Knowledge Expansion Engine — used by the expansion stage of ingestion.
+        if properties == {"expansions"}:
+            self.expansion_calls += 1
+            return {
+                "expansions": [
+                    {
+                        "expansion_type": "assumption",
+                        "title": "Gradient descent assumes a well-scaled loss surface",
+                        "insight": "A single global step size implicitly assumes every direction has comparable curvature; when they don't, it zig-zags.",
+                        "teaching_angle": "Ask what happens on an elongated valley.",
+                        "educational_value": 0.85,
+                        "difficulty": "intermediate",
+                        "already_in_notes": False,
+                    },
+                    {
+                        "expansion_type": "geometric_intuition",
+                        "title": "Each step is a projection onto the steepest-descent direction",
+                        "insight": "The negative gradient is the direction of steepest local decrease; the step is a move along it scaled by eta.",
+                        "teaching_angle": "Draw the level sets and the perpendicular gradient.",
+                        "educational_value": 0.8,
+                        "difficulty": "intermediate",
+                        "already_in_notes": False,
+                    },
+                ]
+            }
+
         raise AssertionError(f"Unexpected structured-output schema: {properties}")
 
 
@@ -139,6 +179,10 @@ def fake_llm_client(monkeypatch):
     # test suite. conftest's `never_call_a_real_provider` is the backstop that makes that
     # impossible; this patch is what gives the stage a *controllable* response.
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: fake_client)
+    # The Knowledge Expansion Engine runs as the final ingest stage and resolves its client from
+    # its own module — same guard rationale as the opportunities stage above.
+    monkeypatch.setattr("app.pipeline.knowledge_expansion.engine.get_llm_client", lambda: fake_client)
+    monkeypatch.setattr("app.pipeline.study_space.metadata.get_llm_client", lambda: fake_client)
     return fake_client
 
 

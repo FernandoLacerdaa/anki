@@ -13,6 +13,8 @@ from app.pipeline.cleaning import clean_pages
 from app.pipeline.extraction.dedup import ConceptResolver
 from app.pipeline.generation.opportunities import generate_document_opportunities
 from app.pipeline.generation.teacher_agent import generate_and_persist_insight
+from app.pipeline.knowledge_expansion.engine import run_knowledge_expansion
+from app.pipeline.study_space.metadata import generate_and_store_metadata
 from app.pipeline.graph_insertion import process_chunk
 from app.pipeline.parsing.factory import parse_document
 
@@ -63,7 +65,9 @@ async def _process_document_async(document_id: str) -> None:
         # and can't reliably break ties between concepts created in the same batch.
         touched_concept_ids: dict[str, None] = {}
         with timed_stage("extract_and_insert_graph", document_id=document_id) as log_extract:
-            resolver = ConceptResolver(db, document.user_id, get_embedding_client())
+            # Scope dedup to THIS study space (IMPROVEMENTS.md): concepts merge across chunks of
+            # the same document, never across documents — each Study Space is its own graph.
+            resolver = ConceptResolver(db, document.user_id, get_embedding_client(), study_space_id=document.id)
             for chunk in chunks:
                 if not chunk.text.strip():
                     continue
@@ -71,6 +75,23 @@ async def _process_document_async(document_id: str) -> None:
                 touched_concept_ids.update(dict.fromkeys(concept_ids))
             db.commit()
             log_extract.info("extraction.concepts_touched", count=len(touched_concept_ids))
+
+        # Study Space metadata (IMPROVEMENTS.md): one LLM call, stored permanently, so the library
+        # can render this space's card (title/subject/difficulty) with zero further AI work. Runs
+        # right after the graph exists so the title reflects the actual concepts. Non-fatal: a
+        # space with no metadata still teaches fine, it just shows its filename until backfilled.
+        with timed_stage("study_space_metadata", document_id=document_id) as log_meta:
+            try:
+                await generate_and_store_metadata(db, document.id)
+                db.commit()
+                log_meta.info("metadata.generated", title=document.title)
+            except Exception as exc:  # noqa: BLE001 - non-fatal enrichment, never fails the ingest
+                db.rollback()
+                # Even if the LLM metadata failed, record the concept count — it's free and the
+                # library card needs it.
+                document.concept_count = len(touched_concept_ids)
+                db.commit()
+                log_meta.error("metadata.failed", error=str(exc))
 
         with timed_stage("teach", document_id=document_id):
             await generate_and_persist_insight(db, list(touched_concept_ids))
@@ -91,6 +112,19 @@ async def _process_document_async(document_id: str) -> None:
             except Exception as exc:  # noqa: BLE001 - non-fatal enrichment, never fails the ingest
                 db.rollback()
                 log_opportunities.error("opportunities.failed", error=str(exc))
+
+        # Knowledge Expansion (FEATURES.md): immediately enrich this document's most central
+        # concepts with surrounding knowledge a great professor would add beyond the notes, so the
+        # very first thing taught about a concept can already go deeper than the source. Same
+        # non-fatal guard as opportunities — expertise enrichment must never fail the ingest.
+        with timed_stage("knowledge_expansion", document_id=document_id) as log_expansion:
+            try:
+                expansions, _metrics = await run_knowledge_expansion(db, document.user_id)
+                db.commit()
+                log_expansion.info("expansion.count", count=len(expansions))
+            except Exception as exc:  # noqa: BLE001 - non-fatal enrichment, never fails the ingest
+                db.rollback()
+                log_expansion.error("expansion.failed", error=str(exc))
 
         document.status = "processed"
         document.processed_at = datetime.now(timezone.utc)

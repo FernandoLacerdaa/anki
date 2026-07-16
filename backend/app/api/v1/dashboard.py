@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
-from app.db.models import Concept, ConceptEdge, ConnectionOpportunity, Misconception, ReviewState
+from app.db.models import Concept, ConceptEdge, ConnectionOpportunity, ExpansionOpportunity, Misconception, ReviewState
 from app.dependencies import get_db
 from app.schemas.dashboard import (
     DashboardSummary,
@@ -84,6 +84,9 @@ async def get_summary(db: Session = Depends(get_db)) -> DashboardSummary:
     connections_pending = sum(1 for o in all_opportunities if o.status == "pending")
     connections_approved = sum(1 for o in all_opportunities if o.status == "approved")
 
+    all_expansions = db.query(ExpansionOpportunity).all()
+    expansions_pending = sum(1 for e in all_expansions if e.status == "pending")
+
     concept_by_id = {c.id: c for c in concepts}
     prerequisite_edges = (
         db.query(ConceptEdge)
@@ -123,6 +126,8 @@ async def get_summary(db: Session = Depends(get_db)) -> DashboardSummary:
         connections_discovered_total=len(all_opportunities),
         connections_pending=connections_pending,
         connections_approved=connections_approved,
+        expansions_total=len(all_expansions),
+        expansions_pending=expansions_pending,
         knowledge_gaps=knowledge_gaps[:MAX_KNOWLEDGE_GAPS],
         recently_mastered=recently_mastered[:MAX_RECENTLY_MASTERED],
     )

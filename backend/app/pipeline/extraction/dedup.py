@@ -18,17 +18,23 @@ class ConceptResolver:
     checked against both the user's pre-existing graph and concepts already resolved earlier in
     this same ingestion run, so cross-chunk duplicates within one document merge too."""
 
-    def __init__(self, db: Session, user_id: str, embedding_client: EmbeddingClient) -> None:
+    def __init__(
+        self, db: Session, user_id: str, embedding_client: EmbeddingClient, study_space_id: str | None = None
+    ) -> None:
+        """`study_space_id` scopes the merge pool to one Study Space (IMPROVEMENTS.md). Concepts
+        no longer merge across spaces: a "Gradient Descent" in the ML space and one in the
+        Optimization space are deliberately kept as separate nodes, because each Study Space is
+        its own coherent context and its graph must stay scoped to it. Cross-chunk dedup *within*
+        a space still works (the whole space shares one pool). When omitted, falls back to the
+        old user-wide pool — only for callers that predate spaces."""
         self.db = db
         self.user_id = user_id
         self.embedding_client = embedding_client
-        existing = (
-            db.query(Concept)
-            .filter(Concept.user_id == user_id, Concept.status == "active", Concept.embedding.isnot(None))
-            .all()
-        )
+        query = db.query(Concept).filter(Concept.user_id == user_id, Concept.status == "active", Concept.embedding.isnot(None))
+        if study_space_id is not None:
+            query = query.filter(Concept.document_id == study_space_id)
         self._pool: list[tuple[Concept, list[float]]] = [
-            (concept, decode_embedding(concept.embedding)) for concept in existing
+            (concept, decode_embedding(concept.embedding)) for concept in query.all()
         ]
 
     def resolve(self, candidate: CandidateConcept, document_id: str) -> tuple[Concept, bool]:

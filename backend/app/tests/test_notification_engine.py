@@ -4,9 +4,10 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.llm.base import GenerationRequest
 from app.db.base import Base
-from app.db.models import Concept, ReviewState, User
+from app.db.models import Concept, ContentItem, ReviewState, User
 from app.pipeline.notification.engine import generate_notification
 from app.pipeline.notification.interactions import handle_interaction
+from app.pipeline.student_model.service import record_review
 
 
 class FakeAdaptiveLLM:
@@ -89,31 +90,6 @@ async def test_dismiss_does_not_grade_but_updates_status(db, user):
 
 
 @pytest.mark.anyio
-async def test_too_easy_grades_as_correct_and_advances_state(db, user):
-    concept = Concept(user_id=user.id, name="C")
-    db.add(concept)
-    db.commit()
-    notification = await generate_notification(db, user.id)
-
-    await handle_interaction(db, user.id, notification.id, "too_easy")
-    rs = db.query(ReviewState).filter(ReviewState.user_id == user.id, ReviewState.concept_id == concept.id).first()
-    assert rs.knowledge_state == "recognized"
-    assert rs.reps == 1
-
-
-@pytest.mark.anyio
-async def test_too_difficult_grades_as_lapse(db, user):
-    concept = Concept(user_id=user.id, name="C")
-    db.add(concept)
-    db.commit()
-    notification = await generate_notification(db, user.id)
-
-    await handle_interaction(db, user.id, notification.id, "too_difficult")
-    rs = db.query(ReviewState).filter(ReviewState.user_id == user.id, ReviewState.concept_id == concept.id).first()
-    assert rs.lapses == 1
-
-
-@pytest.mark.anyio
 async def test_teach_me_more_creates_follow_up_notification_without_grading(db, user):
     concept = Concept(user_id=user.id, name="C")
     db.add(concept)
@@ -166,7 +142,11 @@ async def test_full_loop_closes_and_changes_future_orchestrator_decisions(db, us
     db.commit()
 
     first = await generate_notification(db, user.id)
-    await handle_interaction(db, user.id, first.id, "too_easy")
+    # Grade the concept correct via the real review path (what POST /reviews does) — this is what
+    # advances knowledge_state. The watch interactions no longer grade directly since "Too easy"
+    # was removed (CORRECT.md Task 1); grading is the review contract's job, not an interaction's.
+    first_item = db.get(ContentItem, first.content_item_id)
+    record_review(db, user.id, concept.id, first_item.id, "knew_it", 500)
 
     rs = db.query(ReviewState).filter(ReviewState.user_id == user.id, ReviewState.concept_id == concept.id).first()
     assert rs.knowledge_state == "recognized"

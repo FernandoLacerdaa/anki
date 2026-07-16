@@ -23,11 +23,18 @@ class Candidate(BaseModel):
     knowledge_state: str
 
 
-def generate_candidates(db: Session, user_id: str, now: datetime) -> list[Candidate]:
+def generate_candidates(db: Session, user_id: str, now: datetime, study_space_id: str | None = None) -> list[Candidate]:
     """Deterministic candidate generation (Step4 Milestone2) — pure SQL/graph queries over
     Milestone1's student model, no LLM involved. A concept can produce zero, one, or several
-    candidates across categories; the scorer (scoring.py) decides which one wins."""
-    concepts = db.query(Concept).filter(Concept.user_id == user_id).all()
+    candidates across categories; the scorer (scoring.py) decides which one wins.
+
+    `study_space_id` scopes the whole decision to one Study Space (IMPROVEMENTS.md): the student
+    chose what to study, so the orchestrator only ever reasons over that space's concepts. Omitted
+    only by legacy callers that predate spaces (they still see the full graph)."""
+    concept_query = db.query(Concept).filter(Concept.user_id == user_id)
+    if study_space_id is not None:
+        concept_query = concept_query.filter(Concept.document_id == study_space_id)
+    concepts = concept_query.all()
     review_states = {rs.concept_id: rs for rs in db.query(ReviewState).filter(ReviewState.user_id == user_id).all()}
 
     candidates: list[Candidate] = []

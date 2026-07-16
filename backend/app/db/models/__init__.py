@@ -2,6 +2,7 @@ from app.db.models.concept import Concept, ConceptDimension, ConceptEdge, Miscon
 from app.db.models.connection_opportunity import ConnectionOpportunity
 from app.db.models.content_item import ContentItem
 from app.db.models.document import Document, DocumentChunk
+from app.db.models.expansion_opportunity import ExpansionOpportunity
 from app.db.models.notification import NotificationQueueItem
 from app.db.models.review import ReviewLog, ReviewState
 from app.db.models.user import User
@@ -19,4 +20,5 @@ __all__ = [
     "ReviewLog",
     "NotificationQueueItem",
     "ConnectionOpportunity",
+    "ExpansionOpportunity",
 ]
