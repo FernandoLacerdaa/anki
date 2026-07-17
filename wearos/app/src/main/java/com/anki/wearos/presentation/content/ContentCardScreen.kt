@@ -75,7 +75,10 @@ fun ContentCardScreen(
                 items(current.notification.blocks) { block -> TeachingBlock(block) }
 
                 item { Spacer(Modifier.height(2.dp)) }
-                // Skip is the one primary action — purple, full width, easy to hit one-handed.
+                // Three actions, all asking to be taught differently — so they carry equal weight
+                // and share the purple accent. (With only three, purple no longer competes with
+                // the content the way seven chips would have.) Leaving is the native swipe-back
+                // gesture, not a button.
                 item {
                     Chip(
                         label = { Text("Another way") },
@@ -85,12 +88,11 @@ fun ContentCardScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                // The rest recede into monochrome secondary chips.
                 items(InteractionType.entries, key = { it.name }) { interaction ->
                     Chip(
                         label = { Text(interaction.label) },
                         onClick = { viewModel.respond(interaction) },
-                        colors = ChipDefaults.secondaryChipColors(),
+                        colors = ChipDefaults.primaryChipColors(),
                         enabled = !current.submitting,
                         modifier = Modifier.fillMaxWidth(),
                     )

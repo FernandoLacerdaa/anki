@@ -128,10 +128,12 @@ async def skip(notification_id: str, db: Session = Depends(get_db)) -> SkipRespo
 
 @router.post("/{notification_id}/interact", response_model=InteractionResponse)
 async def interact(notification_id: str, request: InteractionRequest, db: Session = Depends(get_db)) -> InteractionResponse:
-    """The continuous learning loop's feedback half (FINAL_STEP Part 5): every interaction type
-    (teach_me_more / show_another_analogy / not_relevant / dismiss) feeds back into the Student
-    Model (Part 4). Grading interactions ("Too easy"/"Too difficult") were removed — CORRECT.md
-    Task 1 — so grading now happens only through the review contract, not through the watch chips."""
+    """The continuous learning loop's feedback half (FINAL_STEP Part 5): each interaction
+    (teach_me_more / show_another_analogy) feeds back into the Student Model (Part 4) and returns a
+    follow-up taught from a different angle. The vocabulary has been pared to just these two:
+    grading chips ("Too easy"/"Too difficult") were removed so grading happens only through the
+    review contract, and "Dismiss"/"Not relevant" were removed because leaving is the watch's
+    native swipe-back gesture, not a button."""
     if request.interaction_type not in INTERACTION_TO_RESPONSE_TYPE:
         raise HTTPException(status_code=400, detail=f"Unknown interaction_type: {request.interaction_type}")
 

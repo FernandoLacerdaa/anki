@@ -69,12 +69,30 @@ def test_interact_updates_status_and_queue(client, monkeypatch):
     _seed_default_user_with_concept(client)
     notification_id = client.post("/api/v1/notifications/generate").json()["id"]
 
-    response = client.post(f"/api/v1/notifications/{notification_id}/interact", json={"interaction_type": "dismiss"})
+    response = client.post(
+        f"/api/v1/notifications/{notification_id}/interact", json={"interaction_type": "teach_me_more"}
+    )
     assert response.status_code == 200
-    assert response.json()["status"] == "dismissed"
+    assert response.json()["status"] == "responded"
 
-    # dismissed notifications no longer show up in /queued
-    assert client.get("/api/v1/notifications/queued").json() == []
+    # the answered notification leaves /queued; the follow-up it generated takes its place
+    queued = [n["id"] for n in client.get("/api/v1/notifications/queued").json()]
+    assert notification_id not in queued
+    assert response.json()["follow_up_notification_id"] in queued
+
+
+def test_removed_interactions_are_rejected_by_the_api(client, monkeypatch):
+    # Dismiss and Not relevant were removed from the product — a stale client sending one gets a
+    # 400, not a silent no-op.
+    monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeAdaptiveLLM())
+    _seed_default_user_with_concept(client)
+    notification_id = client.post("/api/v1/notifications/generate").json()["id"]
+
+    for removed in ("dismiss", "not_relevant", "too_easy", "too_difficult", "save_for_later"):
+        response = client.post(
+            f"/api/v1/notifications/{notification_id}/interact", json={"interaction_type": removed}
+        )
+        assert response.status_code == 400, f"{removed} should be rejected"
 
 
 def test_interact_invalid_type_returns_400(client, monkeypatch):
@@ -87,5 +105,5 @@ def test_interact_invalid_type_returns_400(client, monkeypatch):
 
 
 def test_interact_unknown_notification_returns_404(client):
-    response = client.post("/api/v1/notifications/does-not-exist/interact", json={"interaction_type": "dismiss"})
+    response = client.post("/api/v1/notifications/does-not-exist/interact", json={"interaction_type": "teach_me_more"})
     assert response.status_code == 404

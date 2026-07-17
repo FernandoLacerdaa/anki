@@ -76,17 +76,18 @@ async def test_generate_notification_produces_structured_reason(db, user):
 
 
 @pytest.mark.anyio
-async def test_dismiss_does_not_grade_but_updates_status(db, user):
+async def test_removed_interactions_are_rejected(db, user):
+    """Dismiss / Not relevant / Too easy / Too difficult / Save for later were all removed from the
+    product. They must be rejected outright, not silently accepted — the vocabulary is the
+    contract, and a stale client sending one should get an error rather than a no-op."""
     concept = Concept(user_id=user.id, name="C")
     db.add(concept)
     db.commit()
     notification = await generate_notification(db, user.id)
 
-    result = await handle_interaction(db, user.id, notification.id, "dismiss")
-    assert result.status == "dismissed"
-
-    rs = db.query(ReviewState).filter(ReviewState.user_id == user.id, ReviewState.concept_id == concept.id).first()
-    assert rs.knowledge_state == "unknown"  # dismiss never grades
+    for removed in ("dismiss", "not_relevant", "too_easy", "too_difficult", "save_for_later"):
+        with pytest.raises(ValueError):
+            await handle_interaction(db, user.id, notification.id, removed)
 
 
 @pytest.mark.anyio

@@ -26,17 +26,16 @@ sealed interface ContentUiState {
  * ONLY place these are interpreted (the Student Model update happens entirely server-side). This
  * ViewModel never grades anything itself.
  *
- * Deliberately minimal (CORRECT.md Task 1): "Too easy", "Too difficult" and "Save for later" were
- * removed — they added taps and cognitive load on a watch without enough educational payoff. What
- * remains is what genuinely drives learning: ask for more, ask for another angle, or move on.
+ * Pared down to only the actions that ask to be taught: "Too easy"/"Too difficult"/"Save for
+ * later" went first (cognitive load, no educational payoff), then "Dismiss" and "Not relevant" —
+ * Dismiss merely duplicated the watch's native swipe-back gesture, and "Not relevant" changed
+ * nothing about what came next. Leaving is a gesture, not a button.
  *
- * Skip is NOT here — it is a request for a different teaching strategy on the same material, with
- * its own endpoint, not a way of saying "done with this". */
+ * Skip is NOT here — it is a request for a different teaching *strategy* on the same material,
+ * with its own endpoint. */
 enum class InteractionType(val apiValue: String, val label: String) {
     TEACH_ME_MORE("teach_me_more", "Teach me more"),
     SHOW_ANOTHER_ANALOGY("show_another_analogy", "Another analogy"),
-    NOT_RELEVANT("not_relevant", "Not relevant"),
-    DISMISS("dismiss", "Dismiss"),
 }
 
 @HiltViewModel
