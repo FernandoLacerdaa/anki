@@ -16,7 +16,8 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from app.config import get_settings
 from app.core.default_user import get_or_create_default_user
 from app.db.base import SessionLocal
-from app.db.models import NotificationQueueItem
+from app.db.models import Document, NotificationQueueItem
+from app.pipeline.generation.opportunities import count_unserved_opportunities, refill_study_space_pool
 from app.pipeline.knowledge_expansion.engine import run_knowledge_expansion
 from app.pipeline.notification.engine import generate_notification
 
@@ -57,6 +58,33 @@ def _run_notification_tick() -> None:
         db.close()
 
 
+def _run_pool_warm_tick() -> None:
+    """Keep every active study space's opportunity pool topped up, so the first lesson of a session
+    is instant even after a long gap. The reactive refill (on serve) handles a session already in
+    progress; this handles the space the student hasn't opened yet. Both funnel through the same
+    idempotent `refill_study_space_pool`, which no-ops when a pool is already full — so this costs
+    nothing but a COUNT per space when there's nothing to do."""
+    db = SessionLocal()
+    try:
+        user = get_or_create_default_user(db)
+        spaces = (
+            db.query(Document)
+            .filter(Document.user_id == user.id, Document.deleted_at.is_(None), Document.status == "processed")
+            .all()
+        )
+        settings = get_settings()
+        warmed = 0
+        for space in spaces:
+            if count_unserved_opportunities(db, user.id, space.id) < settings.opportunity_pool_min:
+                refill_study_space_pool(space.id, user.id)  # synchronous: this IS the background job
+                warmed += 1
+        logger.info("scheduler.pool_warm_tick", spaces=len(spaces), warmed=warmed)
+    except Exception as exc:  # noqa: BLE001 - a failed tick must never kill the scheduler process
+        logger.error("scheduler.pool_warm_tick_failed", error=str(exc))
+    finally:
+        db.close()
+
+
 def _run_knowledge_expansion_tick() -> None:
     db = SessionLocal()
     try:
@@ -79,6 +107,9 @@ def _make_expansion_countdown():
         nonlocal tick_count
         tick_count += 1
         _run_notification_tick()
+        # Every tick: cheap (one COUNT per space) and it's what guarantees a cold space still opens
+        # instantly. Deliberately more frequent than expansion, which is an expensive LLM pass.
+        _run_pool_warm_tick()
         if tick_count % KNOWLEDGE_EXPANSION_EVERY_N_TICKS == 0:
             _run_knowledge_expansion_tick()
 

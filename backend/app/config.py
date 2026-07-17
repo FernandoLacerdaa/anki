@@ -49,11 +49,19 @@ class Settings(BaseSettings):
     # Notification scheduling.
     scheduler_interval_minutes: int = 20
 
-    # How many distinct teaching opportunities to pre-generate per ingested document (OPUS Task 3).
-    # Each one is a separate LLM call at ingestion time, so this is the main token-cost knob in the
-    # pipeline: it trades ingestion cost for a richer pool for the orchestrator and for Skip to
-    # draw on. 0 disables pre-generation entirely (Skip then generates on demand instead).
+    # How many distinct teaching opportunities to pre-generate per ingested document (OPUS Task 3),
+    # and the level the pool is topped back up to when it runs low. Each one is a separate LLM call,
+    # so this is the main token-cost knob in the pipeline: it trades generation cost for a pool the
+    # orchestrator and Skip can serve from instantly. 0 disables pre-generation entirely (every
+    # lesson is then generated live, which costs the student ~3s of waiting).
     opportunities_per_document: int = 5
+
+    # Reactive refill threshold: when a study space's unserved pool drops below this, serving a
+    # lesson also schedules a background top-up. Without it the pool only ever filled at ingestion,
+    # drained under normal use, and every lesson after that fell back to a live ~3s LLM call —
+    # exactly the "the app is generating something…" wait the design exists to prevent.
+    # Must stay < opportunities_per_document, or a refill could trigger on a full pool.
+    opportunity_pool_min: int = 3
 
 
 @lru_cache

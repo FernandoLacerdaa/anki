@@ -142,3 +142,75 @@ def test_connected_state_yields_challenge_candidate(db, user):
     now = datetime.now(timezone.utc)
     candidates = generate_candidates(db, user.id, now)
     assert any(c.source == "challenge" for c in candidates)
+
+
+def test_engagement_only_interaction_does_not_remove_a_concept_from_rotation(db, user):
+    """Regression, found by live measurement rather than a unit test.
+
+    Engagement-only signals ("teach me more", "another analogy", "skip") create a ReviewState but
+    deliberately leave knowledge_state="unknown" — they say nothing about whether the student knows
+    the concept. Candidate generation used to key its "still new" branch purely off
+    `review_state is None`, so the first such tap created a row and the concept then matched no
+    branch at all: ZERO candidates, dropping out of the orchestrator forever. With the watch's
+    grading chips removed, nothing would ever grade it back, so the app would progressively stop
+    teaching exactly the concepts the student engaged with most.
+    """
+    concept = Concept(user_id=user.id, name="Least Squares")
+    db.add(concept)
+    db.commit()
+    db.refresh(concept)
+
+    before = generate_candidates(db, user.id, datetime.now(timezone.utc))
+    assert [c.concept_id for c in before] == [concept.id]
+
+    # The student asks to be taught more — engagement, not a grade.
+    item = ContentItem(concept_id=concept.id, content_type="opportunity", payload="{}")
+    db.add(item)
+    db.commit()
+    record_review(db, user.id, concept.id, item.id, "explain_more", None)
+
+    state = db.query(ReviewState).filter(ReviewState.concept_id == concept.id).first()
+    assert state is not None and state.knowledge_state == "unknown"  # the row that used to hide it
+
+    after = generate_candidates(db, user.id, datetime.now(timezone.utc))
+    assert [c.concept_id for c in after] == [concept.id], "engaging with a concept made it unteachable"
+    assert after[0].source == "new_concept"
+    assert after[0].knowledge_state == "unknown"
+
+
+def test_skip_does_not_remove_a_concept_from_rotation(db, user):
+    concept = Concept(user_id=user.id, name="Normal Equations")
+    db.add(concept)
+    db.commit()
+    db.refresh(concept)
+
+    item = ContentItem(concept_id=concept.id, content_type="opportunity", payload="{}")
+    db.add(item)
+    db.commit()
+    record_review(db, user.id, concept.id, item.id, "skipped", None)
+
+    candidates = generate_candidates(db, user.id, datetime.now(timezone.utc))
+    assert [c.concept_id for c in candidates] == [concept.id]
+
+
+def test_a_graded_concept_still_follows_the_review_schedule(db, user):
+    # The fix must not make graded concepts fall back into the "new" branch: once genuinely
+    # graded, scheduling belongs to FSRS, not to the new-concept path.
+    concept = Concept(user_id=user.id, name="Chain Rule")
+    db.add(concept)
+    db.commit()
+    db.refresh(concept)
+
+    item = ContentItem(concept_id=concept.id, content_type="opportunity", payload="{}")
+    db.add(item)
+    db.commit()
+    record_review(db, user.id, concept.id, item.id, "knew_it", 800)
+
+    state = db.query(ReviewState).filter(ReviewState.concept_id == concept.id).first()
+    assert state.knowledge_state != "unknown"  # actually graded now
+
+    # Not due yet -> it must NOT be offered as a brand-new concept.
+    state.due_at = datetime.now(timezone.utc) + timedelta(days=5)
+    db.commit()
+    candidates = generate_candidates(db, user.id, datetime.now(timezone.utc))
+    assert all(c.source != "new_concept" for c in candidates)

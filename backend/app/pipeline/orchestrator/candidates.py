@@ -41,7 +41,16 @@ def generate_candidates(db: Session, user_id: str, now: datetime, study_space_id
     for concept in concepts:
         review_state = review_states.get(concept.id)
 
-        if review_state is None:
+        # A concept is "still new" when it has no review state OR has one that never got graded.
+        # The `state == "unknown"` half is load-bearing: engagement-only signals ("teach me more",
+        # "another analogy", "skip") create a ReviewState but deliberately leave the state at
+        # "unknown" (they say nothing about whether the student knows it). Keying only off
+        # `review_state is None` meant the first such tap created a row, and from then on the
+        # concept matched no branch below and produced ZERO candidates — silently dropping out of
+        # the orchestrator's rotation forever. Since the watch's grading chips were removed,
+        # nothing would ever have graded it back into eligibility, so the app would progressively
+        # stop teaching the very concepts the student engaged with most.
+        if review_state is None or review_state.knowledge_state == "unknown":
             candidates.append(
                 Candidate(
                     concept_id=concept.id,
@@ -53,10 +62,11 @@ def generate_candidates(db: Session, user_id: str, now: datetime, study_space_id
             )
             continue
 
+        # Past the guard above, the state is always a real, graded one — never "unknown".
         state = review_state.knowledge_state
 
         due_at = ensure_aware(review_state.due_at)
-        if state != "unknown" and (due_at is None or due_at <= now):
+        if due_at is None or due_at <= now:
             candidates.append(
                 Candidate(
                     concept_id=concept.id, concept_name=concept.name, content_type="recall", source="review", knowledge_state=state

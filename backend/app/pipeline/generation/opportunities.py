@@ -16,13 +16,17 @@ default 5. This is the only place in the pipeline whose token cost scales with a
 it is stated plainly rather than buried.
 """
 
+import asyncio
 import json
+import threading
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db.models import ContentItem
+from app.db.base import SessionLocal
+from app.db.models import Concept, ContentItem, NotificationQueueItem
 from app.pipeline.generation.adaptive_teacher import generate_teaching_response
 from app.pipeline.generation.strategies import get_strategy
 from app.pipeline.generation.strategy_selector import select_strategy
@@ -35,6 +39,111 @@ logger = structlog.get_logger()
 # opportunity payload is {headline, blocks}. Keeping them as separate content_types means neither
 # API has to guess which shape it is holding.
 OPPORTUNITY_CONTENT_TYPE = "opportunity"
+
+# Study spaces with a refill currently running. Without this, tapping "next" three times in quick
+# succession would enqueue three refills for the same space and pay 3x the tokens for one top-up.
+# In-process only, which matches the inline queue (refills run in the API process); the job also
+# re-checks the pool against the DB before spending anything, so a racing refill from another
+# process is caught there rather than relying on this set alone.
+_refills_in_flight: set[str] = set()
+_refill_lock = threading.Lock()
+
+
+def count_unserved_opportunities(db: Session, user_id: str, study_space_id: str) -> int:
+    """How many pre-generated lessons this space can still serve instantly.
+
+    A NOT EXISTS anti-join, deliberately: the obvious version loads every notification's
+    content_item_id into a Python set, which grows without bound as the student studies and turns a
+    hot path into an ever-slower full scan. This asks the database the actual question and returns
+    one integer."""
+    served = select(NotificationQueueItem.id).where(
+        NotificationQueueItem.content_item_id == ContentItem.id,
+        NotificationQueueItem.user_id == user_id,
+    )
+    return (
+        db.query(ContentItem)
+        .filter(
+            ContentItem.document_id == study_space_id,
+            ContentItem.content_type == OPPORTUNITY_CONTENT_TYPE,
+            ~served.exists(),
+        )
+        .count()
+    )
+
+
+def refill_study_space_pool(study_space_id: str, user_id: str) -> None:
+    """Background top-up for one study space's opportunity pool.
+
+    Runs on the task queue (never in the request), owns its own session because it runs on a worker
+    thread, and is safe to enqueue speculatively: it re-checks the pool first and does nothing if
+    another refill already topped it up. Failure is logged, never raised — the student's lesson has
+    already been served by the time this runs, so a failed refill costs nothing but a later live
+    generation."""
+    settings = get_settings()
+    db = SessionLocal()
+    log = logger.bind(study_space_id=study_space_id)
+    try:
+        # Re-check against the DB, not the in-flight set: this is what makes the job idempotent
+        # even if two processes (API + worker) both decide a refill is needed.
+        current = count_unserved_opportunities(db, user_id, study_space_id)
+        needed = settings.opportunities_per_document - current
+        if needed <= 0:
+            log.info("pool.refill_skipped_already_full", unserved=current)
+            return
+
+        concept_ids = [
+            concept_id
+            for (concept_id,) in db.query(Concept.id)
+            .filter(Concept.document_id == study_space_id, Concept.status == "active")
+            .all()
+        ]
+        if not concept_ids:
+            log.info("pool.refill_skipped_no_concepts")
+            return
+
+        created = asyncio.run(
+            generate_document_opportunities(db, user_id, study_space_id, concept_ids, limit=needed)
+        )
+        db.commit()
+        log.info("pool.refilled", generated=len(created), was=current, target=settings.opportunities_per_document)
+    except Exception as exc:  # noqa: BLE001 - a failed refill must never surface to the student
+        db.rollback()
+        log.error("pool.refill_failed", error=str(exc))
+    finally:
+        db.close()
+        with _refill_lock:
+            _refills_in_flight.discard(study_space_id)
+
+
+def maybe_schedule_refill(db: Session, user_id: str, study_space_id: str | None, task_queue) -> bool:
+    """Top the pool up in the background if it is running low. Called right after a lesson is
+    served, so the student never waits for it. Returns whether a refill was scheduled (for tests
+    and logging). Cheap by design: one COUNT, and only when a space is in play."""
+    if study_space_id is None or task_queue is None:
+        return False
+
+    settings = get_settings()
+    if settings.opportunities_per_document <= 0:
+        return False  # pre-generation disabled entirely
+
+    remaining = count_unserved_opportunities(db, user_id, study_space_id)
+    if remaining >= settings.opportunity_pool_min:
+        return False
+
+    with _refill_lock:
+        if study_space_id in _refills_in_flight:
+            return False  # a top-up is already on its way; don't pay for it twice
+        _refills_in_flight.add(study_space_id)
+
+    try:
+        task_queue.enqueue(refill_study_space_pool, study_space_id, user_id)
+    except Exception:  # noqa: BLE001 - if we can't enqueue, drop the claim so a later call retries
+        with _refill_lock:
+            _refills_in_flight.discard(study_space_id)
+        raise
+
+    logger.info("pool.refill_scheduled", study_space_id=study_space_id, remaining=remaining)
+    return True
 
 
 async def generate_document_opportunities(
@@ -104,7 +213,14 @@ async def generate_document_opportunities(
             grounding=response.grounding,
         )
         db.add(item)
-        db.flush()
+        # Commit per item, not once at the end. `flush` alone opens a write transaction that would
+        # then stay open across the NEXT iteration's multi-second LLM call — on SQLite that holds
+        # the database's single write lock the whole time, and any concurrent request (the student
+        # asking for their next lesson) blocks until the busy timeout and fails with "database is
+        # locked". Committing here keeps the lock held for milliseconds instead of minutes, and
+        # each opportunity is independently useful, so a partial batch is a fine outcome.
+        db.commit()
+        db.refresh(item)
         items.append(item)
 
         used_strategies.add(selection.strategy)

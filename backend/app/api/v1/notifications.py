@@ -5,8 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
 from app.core.latex_render import render_latex, render_prose
+from app.core.queue.base import TaskQueue
 from app.db.models import ContentItem, NotificationQueueItem
-from app.dependencies import get_db
+from app.dependencies import get_db, get_task_queue
 from app.pipeline.notification.engine import serve_next_notification
 from app.pipeline.notification.interactions import INTERACTION_TO_RESPONSE_TYPE, handle_interaction
 from app.pipeline.notification.skip import skip_notification
@@ -54,13 +55,18 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
 
 
 @router.post("/generate", response_model=NotificationResponse, status_code=201)
-async def generate(study_space_id: str | None = None, db: Session = Depends(get_db)) -> NotificationResponse:
+async def generate(
+    study_space_id: str | None = None,
+    db: Session = Depends(get_db),
+    task_queue: TaskQueue = Depends(get_task_queue),
+) -> NotificationResponse:
     """"Teach me next." Precompute-first (IMPROVEMENTS.md): serves a pre-generated teaching
     opportunity from the pool without a synchronous LLM call in the common case, falling back to
-    live generation only when the pool is empty. Pass `study_space_id` to scope to one space (the
-    watch does, via `/study-spaces/{id}/next`); omit it for a global pick."""
+    live generation only when the pool is empty — and scheduling a background top-up so that
+    fallback doesn't become permanent. Pass `study_space_id` to scope to one space (the watch does,
+    via `/study-spaces/{id}/next`); omit it for a global pick."""
     user = get_or_create_default_user(db)
-    notification = await serve_next_notification(db, user.id, study_space_id=study_space_id)
+    notification = await serve_next_notification(db, user.id, study_space_id=study_space_id, task_queue=task_queue)
     if notification is None:
         raise HTTPException(status_code=404, detail="No eligible candidate right now")
     return _to_response(db, notification)

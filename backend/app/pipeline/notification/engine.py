@@ -2,11 +2,12 @@ import json
 from datetime import datetime, timezone
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Concept, ContentItem, Document, NotificationQueueItem
 from app.pipeline.generation.adaptive_teacher import generate_teaching_response
-from app.pipeline.generation.opportunities import OPPORTUNITY_CONTENT_TYPE
+from app.pipeline.generation.opportunities import OPPORTUNITY_CONTENT_TYPE, maybe_schedule_refill
 from app.pipeline.notification.reason import build_notification_reason
 from app.pipeline.orchestrator.orchestrator import rank_candidates, select_next
 
@@ -21,43 +22,48 @@ def _touch_last_studied(db: Session, study_space_id: str | None) -> None:
         document.last_studied_at = datetime.now(timezone.utc)
 
 
-def _served_content_item_ids(db: Session, user_id: str) -> set[str]:
-    rows = db.query(NotificationQueueItem.content_item_id).filter(NotificationQueueItem.user_id == user_id).all()
-    return {content_item_id for (content_item_id,) in rows}
-
-
 async def serve_next_notification(
-    db: Session, user_id: str, study_space_id: str | None = None
+    db: Session, user_id: str, study_space_id: str | None = None, task_queue=None
 ) -> NotificationQueueItem | None:
     """The watch's "teach me next" — precompute-first, NO synchronous LLM call in the common case
     (IMPROVEMENTS.md: the watch must never feel like it's waiting for AI).
 
     The orchestrator ranks candidates deterministically (fast, pure SQL). We then serve the
     highest-ranked concept that already has an unserved, pre-generated teaching opportunity in the
-    pool (built at ingestion / by the background worker). That is an instant DB read wrapped in a
-    notification — the professor "already knows what to teach next". Only if none of the ranked
-    concepts has a pooled opportunity do we fall back to generating one live.
+    pool. That is an instant DB read wrapped in a notification — the professor "already knows what
+    to teach next". Only if none of the ranked concepts has a pooled opportunity do we fall back to
+    generating one live (~3s).
+
+    Serving also tops the pool up in the background when it runs low (`task_queue`). Without that,
+    the pool only ever filled at ingestion: normal use drained it and *every* subsequent lesson
+    took the 3s live path forever. The student never waits for the refill — it is scheduled after
+    their content is already on the way back.
     """
     ranked = rank_candidates(db, user_id, study_space_id=study_space_id)
     if not ranked:
         logger.info("notification.no_candidate", study_space_id=study_space_id)
         return None
 
-    served = _served_content_item_ids(db, user_id)
     ranked_concept_ids = list(dict.fromkeys(b.candidate.concept_id for b in ranked))  # dedup, keep order
 
-    # Pull every unserved pooled opportunity for the ranked concepts in one query, then pick the
-    # one whose concept ranks highest — one round trip, no per-concept queries, no LLM.
-    pooled = (
+    # Every UNSERVED pooled opportunity for the ranked concepts, in one query. The anti-join does
+    # the "unserved" filter in the database: the previous version loaded every notification the
+    # student had ever received into a Python set, which grew without bound and made this hot path
+    # slower the more they studied.
+    already_served = select(NotificationQueueItem.id).where(
+        NotificationQueueItem.content_item_id == ContentItem.id,
+        NotificationQueueItem.user_id == user_id,
+    )
+    unserved = (
         db.query(ContentItem)
         .filter(
             ContentItem.concept_id.in_(ranked_concept_ids),
             ContentItem.content_type == OPPORTUNITY_CONTENT_TYPE,
+            ~already_served.exists(),
         )
         .all()
     )
     rank_of = {concept_id: index for index, concept_id in enumerate(ranked_concept_ids)}
-    unserved = [item for item in pooled if item.id not in served]
     unserved.sort(key=lambda item: (rank_of.get(item.concept_id, 1_000_000), item.created_at or "", item.id))
 
     if unserved:
@@ -79,6 +85,9 @@ async def serve_next_notification(
         _touch_last_studied(db, study_space_id)
         db.commit()
         db.refresh(notification)
+        # We just consumed one. Top up in the background if that dropped us low — after the commit,
+        # so the student's lesson is already secured and they never wait on this.
+        maybe_schedule_refill(db, user_id, study_space_id, task_queue)
         logger.info(
             "notification.served_precomputed",
             user_id=user_id,
@@ -88,9 +97,13 @@ async def serve_next_notification(
         )
         return notification
 
-    # Pool empty for every ranked concept — generate live (slow path).
+    # Pool empty for every ranked concept — generate live (~3s) so the student still gets taught,
+    # and refill so the NEXT request is instant again. Reaching here is the symptom of an
+    # exhausted pool; the refill is what stops it from being permanent.
     logger.info("notification.pool_empty_generating_live", study_space_id=study_space_id)
-    return await generate_notification(db, user_id, study_space_id=study_space_id)
+    notification = await generate_notification(db, user_id, study_space_id=study_space_id)
+    maybe_schedule_refill(db, user_id, study_space_id, task_queue)
+    return notification
 
 
 async def generate_notification(

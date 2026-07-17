@@ -368,11 +368,37 @@ regenerated, Skip moving to a different strategy each press, math as a first-cla
 "don't connect PDFs just because they share an account" (connection discovery was retired for the
 Knowledge Expansion Engine).
 
+**The pool refills itself.** Live measurement caught what the tests couldn't: the pool was only
+ever filled at ingestion, so normal use drained it and *every* lesson after that took the ~3s live
+path — permanently. Serving now schedules a background top-up when a space's unserved pool drops
+below `OPPORTUNITY_POOL_MIN`, guarded so repeated taps can't enqueue duplicate refills, and the job
+re-checks the DB so it's safe to schedule speculatively. The scheduler also warms cold spaces each
+tick. Two real bugs surfaced while verifying it, both fixed:
+
+- **Concepts fell out of the rotation permanently.** `generate_candidates` only produced its
+  "still new" candidate when *no* `ReviewState` existed. But engagement-only signals ("teach me
+  more", "another analogy", "skip") create a `ReviewState` that deliberately stays `unknown` — so
+  the first tap created a row, the concept then matched no branch, produced **zero candidates**,
+  and became invisible to the orchestrator forever. With the grading chips removed, nothing would
+  ever have graded it back. The app would have progressively stopped teaching whatever the student
+  engaged with most.
+- **`database is locked` under concurrency.** The refill held SQLite's single write lock across
+  multi-second LLM calls, so a concurrent "teach me next" blocked until the busy timeout and
+  failed. Fixed at both levels: generation commits per item (lock held for milliseconds, not
+  minutes), and SQLite now runs in **WAL** mode with a real busy timeout, so readers never block on
+  a writer — the app's actual shape (one background writer, many short watch reads).
+
+Measured on the real stack, same endpoint that had been taking ~3s: **8/8 requests served from the
+pool at ~35 ms, zero errors**.
+
 **Known limitations, stated rather than hidden:**
-- Serving is precompute-first, but a *brand-new* space whose opportunity pool hasn't finished
-  generating still falls back to one live LLM call for the first lesson. The pool fills at
-  ingestion and via the background worker; the fallback exists so a cold space still works, at the
-  cost of that one call's latency.
+- A *brand-new* space still takes one live LLM call for its very first lesson, before ingestion's
+  pool generation completes. The fallback exists so a cold space works at all.
+- Hammering "next" faster than the refill can generate (roughly one tap every 2s) still outruns the
+  pool and hits the live path. Realistic study pacing does not.
+- The duplicate-refill guard is in-process. With the API and worker as separate containers both
+  could schedule one refill each; the job's DB re-check catches that and the second one no-ops, so
+  the cost is one wasted COUNT, not duplicate tokens.
 - The precomputed opportunity served is the best *available* one for the top-ranked concept, not
   necessarily the exact `content_type` the orchestrator would have generated live — a deliberate
   trade of perfect specificity for zero latency. Skip still guarantees a genuinely different angle.

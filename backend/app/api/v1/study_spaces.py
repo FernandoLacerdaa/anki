@@ -82,16 +82,24 @@ async def get_study_space(study_space_id: str, db: Session = Depends(get_db)) ->
 
 
 @router.post("/{study_space_id}/next", response_model=NotificationResponse)
-async def next_teaching(study_space_id: str, db: Session = Depends(get_db)) -> NotificationResponse:
+async def next_teaching(
+    study_space_id: str,
+    db: Session = Depends(get_db),
+    task_queue: TaskQueue = Depends(get_task_queue),
+) -> NotificationResponse:
     """"Teach me next, inside THIS space." Serves a precomputed teaching opportunity scoped to the
     chosen space — an instant DB read in the common case, no synchronous LLM call (IMPROVEMENTS.md's
-    core performance requirement). The orchestrator reasons only over this space's concepts."""
+    core performance requirement). The orchestrator reasons only over this space's concepts.
+
+    The task queue is passed so serving can top the pool up in the background when it runs low —
+    that is what keeps this endpoint instant instead of decaying to a 3s live generation once the
+    pre-generated pool is drained."""
     document = db.get(Document, study_space_id)
     if document is None or document.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Study space not found")
 
     user = get_or_create_default_user(db)
-    notification = await serve_next_notification(db, user.id, study_space_id=study_space_id)
+    notification = await serve_next_notification(db, user.id, study_space_id=study_space_id, task_queue=task_queue)
     if notification is None:
         raise HTTPException(status_code=404, detail="Nothing to teach in this space right now")
 
