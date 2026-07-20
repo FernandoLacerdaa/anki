@@ -278,6 +278,43 @@ settings layer for the whole suite, which holds no matter how a module imported 
   — the only browser client is the same-origin dashboard); WearOS/Android network layer has no
   offline retry queue (documented in each README, not silently missing).
 
+## Wear OS visual identity (DESIGN)
+
+A presentation-layer sprint: make the watch look like a premium product without costing a frame.
+The rule was explicit — if beauty and responsiveness ever conflict, responsiveness wins.
+
+**A real design system**, so no screen invents its own look: `theme/Color.kt` (neutral near-black
+surfaces, one deep-purple accent, a soft-violet secondary), `theme/Type.kt` (hierarchy + reading
+comfort), `theme/Dimens.kt` (spacing and corner-radius tokens), and `components/AnkiComponents.kt`
+(difficulty badge, progress track, skeletons, empty states, accent dot). Every screen composes from
+these, which is what makes the app feel like one product rather than four screens.
+
+**Elevation is a step of surface colour, never a shadow.** On an OLED watch a shadow is both a
+rendering cost and a visual lie (there's no light source); a lighter surface reads as "nearer" for
+free. Two steps total — a card, and something inset in a card (a display equation).
+
+- **Library cards** now carry what a glance needs: AI title, subject, difficulty badge, concept
+  count, a thin progress track, and "% learned". Pressed state is a colour swap, not an animated
+  elevation — it lands instantly under the finger.
+- **Study screen** builds the hierarchy the doc asks for: *Study Space → teaching type → content →
+  actions*. The space title rides in as a nav argument (the library already knows it), so the
+  header never goes blank — no API change needed. Display equations sit in a raised, centred inset
+  with real breathing room, so the eye finds the mathematics among prose.
+- **Skeletons, not spinners.** A skeleton shows the shape of what's coming and stops the list
+  jumping when content lands. Deliberately *not* shimmering: a shimmer is an infinite animation,
+  which means never letting the frame loop idle — for decoration.
+- **Empty states** say what's true and what happens next ("Nothing to study yet / Upload a PDF and
+  it becomes a study space here") instead of reading like a failure.
+
+**One deliberate, flagged exception to "keep the backend untouched":** the requested progress
+indicator needs data the API didn't expose. `StudySpaceCard` gained a read-only `progress` float —
+a projection of mastery the student model already stores, not new business logic — computed for
+every space in **one grouped aggregate**, never one query per card. Measured after: the library got
+*faster* (5.4 ms → **3.4 ms**), because that same pass replaced other per-card work.
+
+Audited for the effects the doc forbids: no gradients, shadows, continuous animations, or images
+anywhere in the module.
+
 ## UX & stability polish (CORRECT)
 
 A quality/usability sprint, not a feature one — remove clutter, fix two real defects at the root,

@@ -94,14 +94,15 @@ class FakeLLMClient:
                 "grounding": "inferred",
             }
 
-        # Study Space metadata (IMPROVEMENTS.md) — one call at ingestion.
-        if properties == {"title", "description", "subject", "difficulty", "estimated_duration_minutes", "dominant_topics"}:
+        # Study Space metadata (IMPROVEMENTS.md) — one call at ingestion. No difficulty: the study
+        # space's difficulty label was removed (it was a guess nothing consumed). The difficulty on
+        # *expansions* below is a different, real teaching signal and stays.
+        if properties == {"title", "description", "subject", "estimated_duration_minutes", "dominant_topics"}:
             self.metadata_calls += 1
             return {
                 "title": "Gradient Descent Foundations",
                 "description": "How gradient descent optimizes via the chain rule.",
                 "subject": "Machine Learning",
-                "difficulty": "intermediate",
                 "estimated_duration_minutes": 45,
                 "dominant_topics": ["optimization", "calculus"],
             }

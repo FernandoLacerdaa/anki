@@ -41,7 +41,7 @@ def _user(db):
     return user
 
 
-def _space(db, user, *, title="A Space", subject="Statistics", difficulty="intermediate", concept_count=3, filename="lec.pdf"):
+def _space(db, user, *, title="A Space", subject="Statistics", concept_count=3, filename="lec.pdf"):
     doc = Document(
         user_id=user.id,
         filename=filename,
@@ -49,7 +49,6 @@ def _space(db, user, *, title="A Space", subject="Statistics", difficulty="inter
         status="processed",
         title=title,
         subject=subject,
-        difficulty=difficulty,
         concept_count=concept_count,
         dominant_topics=json.dumps(["a", "b"]),
     )
@@ -101,8 +100,99 @@ def test_library_lists_cards_and_hides_deleted(client):
     assert len(cards) == 1
     assert cards[0]["title"] == "Bayesian Statistics"
     assert cards[0]["concept_count"] == 48
-    # lightweight card — no graph/concepts/preview fields
-    assert set(cards[0].keys()) == {"id", "title", "subject", "difficulty", "concept_count", "status", "last_studied_at"}
+    # Lightweight card — no graph, no concepts, no previews. `progress` is a single float the
+    # library computes in one grouped aggregate, not a payload the watch has to unpack.
+    assert set(cards[0].keys()) == {
+        "id",
+        "title",
+        "subject",
+        "concept_count",
+        "status",
+        "last_studied_at",
+        "progress",
+    }
+
+
+def test_card_progress_counts_unstudied_concepts_as_zero(client):
+    """Progress is "how much of this space have I learned", not "how well am I doing on the bits
+    I've seen" — so a concept with no ReviewState must drag the average down, not be skipped."""
+    db = client.SessionLocal()
+    try:
+        user = _user(db)
+        space = _space(db, user, concept_count=4)
+        # Two of four concepts studied, at full mastery -> 50% of the space learned.
+        for i in range(2):
+            concept = _concept(db, user, space, name=f"Studied {i}")
+            db.add(ReviewState(user_id=user.id, concept_id=concept.id, knowledge_state="understood", mastery=1.0))
+        for i in range(2):
+            _concept(db, user, space, name=f"Untouched {i}")
+        db.commit()
+    finally:
+        db.close()
+
+    card = client.get("/api/v1/study-spaces").json()[0]
+    assert card["progress"] == 0.5
+
+
+def test_card_progress_is_zero_for_a_never_studied_space(client):
+    db = client.SessionLocal()
+    try:
+        user = _user(db)
+        space = _space(db, user, concept_count=3)
+        _concept(db, user, space)
+        db.commit()
+    finally:
+        db.close()
+
+    assert client.get("/api/v1/study-spaces").json()[0]["progress"] == 0.0
+
+
+def test_card_progress_is_clamped_and_survives_a_zero_concept_space(client):
+    # A space whose ingestion produced no concepts must not divide by zero.
+    db = client.SessionLocal()
+    try:
+        user = _user(db)
+        _space(db, user, concept_count=0)
+        db.commit()
+    finally:
+        db.close()
+
+    card = client.get("/api/v1/study-spaces").json()[0]
+    assert card["progress"] == 0.0
+
+
+def test_library_stays_a_constant_number_of_queries_as_spaces_grow(client):
+    """The library's promise is that it opens instantly. Progress must be one grouped aggregate for
+    all spaces — never one query per card, which would make the home screen slower with every
+    document the student adds."""
+    db = client.SessionLocal()
+    try:
+        user = _user(db)
+        for i in range(8):
+            space = _space(db, user, title=f"Space {i}", filename=f"s{i}.pdf", concept_count=2)
+            _concept(db, user, space, name=f"C{i}")
+        db.commit()
+    finally:
+        db.close()
+
+    from sqlalchemy import event
+    from app.db.base import engine
+
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, params, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = client.get("/api/v1/study-spaces")
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    assert len(response.json()) == 8
+    # One aggregate covers every card; the count must not scale with the number of spaces.
+    aggregates = [s for s in statements if "sum(" in s.lower() and "review_states" in s.lower()]
+    assert len(aggregates) <= 1, f"progress ran {len(aggregates)} aggregate queries for 8 cards"
 
 
 def test_card_falls_back_to_a_cleaned_filename_when_metadata_missing(client):

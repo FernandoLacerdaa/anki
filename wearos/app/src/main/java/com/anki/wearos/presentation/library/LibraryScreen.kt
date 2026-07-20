@@ -3,6 +3,8 @@ package com.anki.wearos.presentation.library
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,10 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,26 +28,39 @@ import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.ChipDefaults
-import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.anki.wearos.data.api.dto.StudySpaceCardDto
+import com.anki.wearos.presentation.components.MessageState
+import com.anki.wearos.presentation.components.ProgressTrack
+import com.anki.wearos.presentation.components.StudySpaceCardSkeleton
+import com.anki.wearos.presentation.theme.AnkiPalette
+import com.anki.wearos.presentation.theme.AnkiShapes
+import com.anki.wearos.presentation.theme.AnkiSpacing
 
-/** The Study Library — the watch's home screen. Every Study Space is a compact card: title,
- * concept count, difficulty, last-studied. No thumbnails, no previews, no effects — the design is
- * carried by typography, spacing and one restrained purple accent (WATCH_DESING.md). Tap a card to
- * study it; press and hold to remove it (a confirmation follows, since deletion is irreversible). */
+/** The Study Library — the heart of the app (DESIGN.md). Each space is a compact card carrying
+ * everything a glance needs: title, subject, size, progress. No thumbnails, no previews, no
+ * effects — hierarchy and spacing do the work, so the list stays cheap to scroll.
+ * Tap to study; press and hold to remove. */
 @Composable
 fun LibraryScreen(
-    onOpenSpace: (notificationId: String) -> Unit,
+    onOpenSpace: (notificationId: String, spaceTitle: String) -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
 
     when (val current = state) {
-        is LibraryUiState.Loading -> Centered { CircularProgressIndicator(indicatorColor = MaterialTheme.colors.primary) }
-        is LibraryUiState.Error -> Centered { Quiet(current.message) }
-        is LibraryUiState.Empty -> Centered { Quiet("No study spaces yet.\nUpload a PDF to begin.") }
+        // A skeleton of the real list, not a spinner: it shows the shape of what's coming and the
+        // list doesn't jump when content lands (DESIGN.md prefers skeletons).
+        is LibraryUiState.Loading -> LibrarySkeleton()
+        is LibraryUiState.Error -> MessageState(
+            title = "Can't reach your library",
+            detail = "Check the connection and try again.",
+        )
+        is LibraryUiState.Empty -> MessageState(
+            title = "Nothing to study yet",
+            detail = "Upload a PDF and it becomes a study space here.",
+        )
         is LibraryUiState.Ready -> {
             val pending = current.pendingDelete
             if (pending != null) {
@@ -57,7 +72,7 @@ fun LibraryScreen(
             } else {
                 LibraryList(
                     current = current,
-                    onOpen = { space -> viewModel.openSpace(space.id, onOpenSpace) },
+                    onOpen = { space -> viewModel.openSpace(space.id) { id -> onOpenSpace(id, space.title) } },
                     onRequestDelete = { space -> viewModel.requestDelete(space) },
                 )
             }
@@ -71,23 +86,17 @@ private fun LibraryList(
     onOpen: (StudySpaceCardDto) -> Unit,
     onRequestDelete: (StudySpaceCardDto) -> Unit,
 ) {
-    // Hoisted list state: keeps scroll position stable across recompositions and avoids
-    // re-measuring the list when only `opening` toggles.
     val listState = rememberScalingLazyListState()
     ScalingLazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(
+            horizontal = AnkiSpacing.screenHorizontal,
+            vertical = AnkiSpacing.screenVertical,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
     ) {
-        item {
-            Text(
-                "Library",
-                style = MaterialTheme.typography.caption2,
-                color = MaterialTheme.colors.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-            )
-        }
+        item { ScreenLabel("Library") }
         items(current.spaces, key = { it.id }) { space ->
             StudySpaceCard(
                 space = space,
@@ -97,17 +106,43 @@ private fun LibraryList(
             )
         }
         item {
-            // A one-line hint, quiet, so the long-press gesture is discoverable without a button.
             Text(
                 "Hold a space to remove it",
                 style = MaterialTheme.typography.caption3,
                 color = MaterialTheme.colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = AnkiSpacing.tight),
             )
         }
-        item { Spacer(Modifier.height(8.dp)) }
+        item { Spacer(Modifier.height(AnkiSpacing.between)) }
     }
+}
+
+@Composable
+private fun LibrarySkeleton() {
+    ScalingLazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = AnkiSpacing.screenHorizontal,
+            vertical = AnkiSpacing.screenVertical,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
+    ) {
+        item { ScreenLabel("Library") }
+        items(3) { StudySpaceCardSkeleton() }
+    }
+}
+
+/** The quiet screen label used across every screen — the app's name for where you are, pitched to
+ * recede so the content is the loud thing. */
+@Composable
+private fun ScreenLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.caption2,
+        color = MaterialTheme.colors.onSurfaceVariant,
+        modifier = Modifier.padding(top = AnkiSpacing.inner, bottom = AnkiSpacing.tight),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -118,30 +153,52 @@ private fun StudySpaceCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val studied = space.lastStudiedAt != null
-    // A custom card rather than TitleCard: combinedClickable gives tap AND long-press on one
-    // surface, which the built-in card's single onClick can't. Styling is the theme's surface +
-    // rounded corners — no shadow, no gradient.
+    // Pressed feedback via a colour wash rather than an animated elevation: one extra colour read,
+    // no animation running, and it lands instantly under the finger (DESIGN.md: pressed state
+    // feedback, "alive without feeling animated").
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colors.surface)
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .clip(AnkiShapes.card)
+            .background(if (pressed) AnkiPalette.surfaceRaised else AnkiPalette.surface)
+            .combinedClickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null, // the background swap IS the indication; a ripple on top double-signals
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = AnkiSpacing.cardHorizontal, vertical = AnkiSpacing.cardVertical),
+        verticalArrangement = Arrangement.spacedBy(AnkiSpacing.tight),
     ) {
-        Text(space.title, style = MaterialTheme.typography.title3, maxLines = 2, color = MaterialTheme.colors.onSurface)
-        val detail = buildString {
-            append("${space.conceptCount} concepts")
-            space.difficulty?.let { append("  ·  ${it.replaceFirstChar { c -> c.uppercase() }}") }
-        }
-        Text(detail, style = MaterialTheme.typography.caption2, color = MaterialTheme.colors.onSurfaceVariant)
         Text(
-            if (studied) "Studied recently" else "Never studied",
+            space.title,
+            style = MaterialTheme.typography.title3,
+            maxLines = 2,
+            color = MaterialTheme.colors.onSurface,
+        )
+
+        // Subject and size on one quiet line. (A difficulty badge used to sit at the end of this
+        // row; it was a guess the model made from concept names and told the student nothing
+        // actionable, so it's gone — the row is a single Text again rather than a SpaceBetween
+        // with an empty side.)
+        Text(
+            listOfNotNull(space.subject, "${space.conceptCount} concepts").joinToString("  ·  "),
+            style = MaterialTheme.typography.caption2,
+            color = MaterialTheme.colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+
+        Spacer(Modifier.height(AnkiSpacing.tight))
+        ProgressTrack(progress = space.progress)
+
+        Text(
+            if (space.lastStudiedAt != null) "${(space.progress * 100).toInt()}% learned" else "Not started",
             style = MaterialTheme.typography.caption3,
-            // Purple only marks a space in progress — the one place attention is earned.
-            color = if (studied) MaterialTheme.colors.primary else MaterialTheme.colors.onSurfaceVariant,
+            color = if (space.lastStudiedAt != null) AnkiPalette.violetSoft else MaterialTheme.colors.onSurfaceVariant,
         )
     }
 }
@@ -152,8 +209,8 @@ private fun DeleteConfirmation(space: StudySpaceCardDto, onConfirm: () -> Unit, 
     ScalingLazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = AnkiSpacing.sectionGap),
+        verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         item {
@@ -170,7 +227,7 @@ private fun DeleteConfirmation(space: StudySpaceCardDto, onConfirm: () -> Unit, 
                 style = MaterialTheme.typography.body2,
                 color = MaterialTheme.colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 2.dp),
+                modifier = Modifier.padding(bottom = AnkiSpacing.tight),
             )
         }
         item {
@@ -183,6 +240,7 @@ private fun DeleteConfirmation(space: StudySpaceCardDto, onConfirm: () -> Unit, 
                     backgroundColor = MaterialTheme.colors.error,
                     contentColor = MaterialTheme.colors.onError,
                 ),
+                shape = AnkiShapes.card,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -191,25 +249,9 @@ private fun DeleteConfirmation(space: StudySpaceCardDto, onConfirm: () -> Unit, 
                 label = { Text("Cancel") },
                 onClick = onCancel,
                 colors = ChipDefaults.secondaryChipColors(),
+                shape = AnkiShapes.card,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
     }
-}
-
-@Composable
-private fun Quiet(text: String) = Text(
-    text,
-    style = MaterialTheme.typography.body2,
-    color = MaterialTheme.colors.onSurfaceVariant,
-    textAlign = TextAlign.Center,
-)
-
-@Composable
-private fun Centered(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) { content() }
 }

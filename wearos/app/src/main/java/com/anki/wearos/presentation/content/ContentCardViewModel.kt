@@ -46,6 +46,11 @@ class ContentCardViewModel @Inject constructor(
 
     private val startingNotificationId: String = checkNotNull(savedStateHandle["notificationId"])
 
+    /** The study space this lesson belongs to, carried in from the library so the screen can show
+     * the student where they are (DESIGN.md's hierarchy: Space → Type → Content → Actions).
+     * Presentation only — it never influences what is taught. */
+    val spaceTitle: String = savedStateHandle.get<String>("space").orEmpty()
+
     /** Skip replaces the card in place rather than navigating, so the student can press it
      * repeatedly and keep receiving new perspectives on the same material — which is the entire
      * point of the feature. The id therefore has to be mutable state, not the fixed nav argument. */

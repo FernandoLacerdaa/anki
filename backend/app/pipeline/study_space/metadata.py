@@ -1,13 +1,19 @@
 """Study Space metadata generation (IMPROVEMENTS.md).
 
 Every uploaded Study Space gets lightweight metadata generated ONCE during ingestion — a good
-title, a one-line description, subject, difficulty, an estimated study duration, and its dominant
-topics — and it is stored permanently. It is never recomputed per request: the library must feel
-instant, and a card that triggered an LLM call to render its own title would defeat the entire
-performance philosophy.
+title, a one-line description, subject, an estimated study duration, and its dominant topics — and
+it is stored permanently. It is never recomputed per request: the library must feel instant, and a
+card that triggered an LLM call to render its own title would defeat the entire performance
+philosophy.
 
 The title in particular exists to be *better than the filename*: "Bayesian Statistics
 Fundamentals", not "lecture7_final_version.pdf".
+
+A difficulty label was generated here originally and has been removed: it was a guess the model
+made from concept names alone, it never fed the orchestrator or the Teacher Agent, and a fixed
+"Advanced" badge says nothing useful about material the student is actively learning. Note this is
+unrelated to the difficulty on expansions/connections (a real teaching signal) or FSRS card
+difficulty (the student model's core state) — both untouched.
 """
 
 import json
@@ -22,8 +28,6 @@ from app.db.models import Concept, Document
 
 logger = structlog.get_logger()
 
-DIFFICULTY_LEVELS = ["beginner", "intermediate", "advanced"]
-
 _SYSTEM_PROMPT = """You are labelling a study space built from a student's uploaded course material.
 You are given the concepts extracted from it. Produce concise, accurate metadata a student would
 recognise at a glance.
@@ -32,7 +36,6 @@ recognise at a glance.
   filename. "Bayesian Statistics Fundamentals", never "lecture7_final.pdf".
 - description: one sentence, what this material covers.
 - subject: the academic subject (e.g. "Statistics", "Linear Algebra", "Machine Learning").
-- difficulty: one of beginner, intermediate, advanced — judged from the concepts' sophistication.
 - estimated_duration_minutes: a realistic time to study this material well, as an integer.
 - dominant_topics: 3 to 6 short topic labels that summarise the material.
 
@@ -44,11 +47,10 @@ METADATA_JSON_SCHEMA = {
         "title": {"type": "string", "description": "<=6 words, a real subject title, better than any filename"},
         "description": {"type": "string", "description": "one sentence"},
         "subject": {"type": "string"},
-        "difficulty": {"type": "string", "enum": DIFFICULTY_LEVELS},
         "estimated_duration_minutes": {"type": "integer"},
         "dominant_topics": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 6},
     },
-    "required": ["title", "description", "subject", "difficulty", "estimated_duration_minutes", "dominant_topics"],
+    "required": ["title", "description", "subject", "estimated_duration_minutes", "dominant_topics"],
     "additionalProperties": False,
 }
 
@@ -83,7 +85,6 @@ async def generate_and_store_metadata(db: Session, document_id: str) -> Document
     document.title = raw["title"][:128]
     document.description = raw["description"]
     document.subject = raw["subject"]
-    document.difficulty = raw["difficulty"] if raw["difficulty"] in DIFFICULTY_LEVELS else "intermediate"
     document.estimated_duration_minutes = int(raw["estimated_duration_minutes"])
     document.dominant_topics = json.dumps(raw["dominant_topics"])
     document.concept_count = len(concept_names)

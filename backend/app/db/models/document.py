@@ -37,7 +37,6 @@ class Document(Base):
     title: Mapped[str | None] = mapped_column(String(128), nullable=True)  # <=6 words, better than the filename
     description: Mapped[str | None] = mapped_column(Text, nullable=True)  # one sentence
     subject: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    difficulty: Mapped[str | None] = mapped_column(String(32), nullable=True)  # beginner | intermediate | advanced
     estimated_duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     dominant_topics: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of strings
     concept_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

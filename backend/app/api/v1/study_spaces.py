@@ -2,11 +2,12 @@ import json
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
 from app.core.queue.base import TaskQueue
-from app.db.models import Document
+from app.db.models import Concept, Document, ReviewState
 from app.dependencies import get_db, get_task_queue
 from app.pipeline.notification.engine import serve_next_notification
 from app.pipeline.study_space.deletion import mark_deleted, purge_study_space
@@ -26,15 +27,33 @@ def _display_title(document: Document) -> str:
     return stem.replace("_", " ").replace("-", " ").strip().title() or "Untitled"
 
 
-def _card(document: Document) -> StudySpaceCard:
+def _progress_by_space(db: Session, user_id: str) -> dict[str, float]:
+    """Mean mastery per study space, for every space, in ONE grouped aggregate.
+
+    Concepts the student has never touched have no ReviewState row and correctly count as 0 via the
+    outer join — "how much of this space have I learned", not "how well am I doing on the bits I've
+    seen". Deliberately not a per-card query: the library's whole promise is that it opens
+    instantly, and N cards must never mean N round trips."""
+    rows = (
+        db.query(Concept.document_id, func.coalesce(func.sum(ReviewState.mastery), 0.0))
+        .outerjoin(ReviewState, and_(ReviewState.concept_id == Concept.id, ReviewState.user_id == user_id))
+        .filter(Concept.user_id == user_id, Concept.status == "active", Concept.document_id.isnot(None))
+        .group_by(Concept.document_id)
+        .all()
+    )
+    return {document_id: float(total or 0.0) for document_id, total in rows}
+
+
+def _card(document: Document, mastery_total: float) -> StudySpaceCard:
+    progress = mastery_total / document.concept_count if document.concept_count else 0.0
     return StudySpaceCard(
         id=document.id,
         title=_display_title(document),
         subject=document.subject,
-        difficulty=document.difficulty,
         concept_count=document.concept_count,
         status=document.status,
         last_studied_at=document.last_studied_at,
+        progress=min(max(progress, 0.0), 1.0),
     )
 
 
@@ -57,7 +76,8 @@ async def list_study_spaces(db: Session = Depends(get_db)) -> list[StudySpaceCar
         )
         .all()
     )
-    return [_card(d) for d in documents]
+    mastery_by_space = _progress_by_space(db, user.id)
+    return [_card(d, mastery_by_space.get(d.id, 0.0)) for d in documents]
 
 
 @router.get("/{study_space_id}", response_model=StudySpaceDetail)
@@ -71,7 +91,6 @@ async def get_study_space(study_space_id: str, db: Session = Depends(get_db)) ->
         title=_display_title(document),
         description=document.description,
         subject=document.subject,
-        difficulty=document.difficulty,
         estimated_duration_minutes=document.estimated_duration_minutes,
         dominant_topics=json.loads(document.dominant_topics) if document.dominant_topics else [],
         concept_count=document.concept_count,

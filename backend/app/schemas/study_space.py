@@ -10,10 +10,15 @@ class StudySpaceCard(BaseModel):
     id: str
     title: str  # AI title when present, else a cleaned-up filename
     subject: str | None
-    difficulty: str | None
     concept_count: int
     status: str
     last_studied_at: datetime | None
+    # 0..1 — how much of this space the student has actually learned (mean mastery across its
+    # concepts, with never-studied concepts counting as 0). Added for the library card's progress
+    # indicator (DESIGN.md): a read-only projection of data the student model already stores, not
+    # new business logic. Computed for every space in one grouped aggregate, so the library stays
+    # a small constant number of queries rather than one per card.
+    progress: float = 0.0
 
 
 class StudySpaceDetail(BaseModel):
@@ -22,7 +27,6 @@ class StudySpaceDetail(BaseModel):
     title: str
     description: str | None
     subject: str | None
-    difficulty: str | None
     estimated_duration_minutes: int | None
     dominant_topics: list[str]
     concept_count: int

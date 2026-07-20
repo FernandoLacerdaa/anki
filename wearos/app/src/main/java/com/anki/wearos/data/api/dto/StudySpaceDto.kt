@@ -11,8 +11,10 @@ data class StudySpaceCardDto(
     val id: String,
     val title: String,
     val subject: String?,
-    val difficulty: String?,
     @Json(name = "concept_count") val conceptCount: Int,
     val status: String,
     @Json(name = "last_studied_at") val lastStudiedAt: String?,
+    /** 0..1 — how much of this space the student has learned, for the card's progress track.
+     * Defaulted so an older backend that doesn't send it still renders (as 0). */
+    val progress: Float = 0f,
 )
