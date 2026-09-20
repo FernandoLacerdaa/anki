@@ -18,6 +18,21 @@ class Settings(BaseSettings):
     # LLM — provider-agnostic; swap without touching business logic.
     llm_provider: Literal["anthropic", "openai", "local", "mock"] = "anthropic"
     llm_model: str = "claude-sonnet-5"
+
+    # A cheaper/faster model for the pipeline's *mechanical* stages — concept extraction and
+    # Study Space metadata. Both are constrained structured-output tasks scored against a JSON
+    # schema, not open-ended teaching, so they don't need the reasoning the teaching model is
+    # chosen for. Left unset, everything uses `llm_model` exactly as before; the name is
+    # provider-specific (e.g. "gpt-4o-mini", "claude-haiku-4-5-20251001"), so there is no safe
+    # default to pick here. Teaching content is deliberately NOT routed through this.
+    llm_fast_model: str | None = None
+
+    # Ceiling on LLM calls in flight at once within a single pipeline stage. Ingestion issues
+    # many independent calls (one per chunk, per opportunity, per concept expanded); running them
+    # sequentially made a document take tens of seconds for no reason. This bounds the resulting
+    # fan-out so one upload can't exhaust a provider rate limit or starve concurrent users —
+    # the number that matters once more than one person uploads at a time.
+    llm_max_concurrency: int = 5
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
     local_llm_base_url: str = "http://localhost:11434/v1"

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import structlog
 
+from app.core.concurrency import map_bounded
 from app.core.embeddings.factory import get_embedding_client
 from app.core.observability import timed_stage
 from app.core.storage.factory import get_storage_client
@@ -10,12 +11,13 @@ from app.db.base import SessionLocal
 from app.db.models import Document, DocumentChunk
 from app.pipeline.chunking import chunk_pages
 from app.pipeline.cleaning import clean_pages
+from app.pipeline.extraction.concept_extractor import extract_from_chunk
 from app.pipeline.extraction.dedup import ConceptResolver
 from app.pipeline.generation.opportunities import generate_document_opportunities
 from app.pipeline.generation.teacher_agent import generate_and_persist_insight
+from app.pipeline.graph_insertion import insert_extraction
 from app.pipeline.knowledge_expansion.engine import run_knowledge_expansion
 from app.pipeline.study_space.metadata import generate_and_store_metadata
-from app.pipeline.graph_insertion import process_chunk
 from app.pipeline.parsing.factory import parse_document
 
 logger = structlog.get_logger()
@@ -68,10 +70,35 @@ async def _process_document_async(document_id: str) -> None:
             # Scope dedup to THIS study space (IMPROVEMENTS.md): concepts merge across chunks of
             # the same document, never across documents — each Study Space is its own graph.
             resolver = ConceptResolver(db, document.user_id, get_embedding_client(), study_space_id=document.id)
-            for chunk in chunks:
-                if not chunk.text.strip():
+            populated = [chunk for chunk in chunks if chunk.text.strip()]
+
+            # Extract every chunk concurrently — the calls are independent, and awaiting them one
+            # at a time made a document cost the sum of every chunk's latency instead of the
+            # slowest one. Insertion below stays strictly sequential and in chunk order, because
+            # dedup's merge target depends on resolution order (see insert_extraction).
+            extractions = await map_bounded(populated, lambda chunk: extract_from_chunk(chunk.text))
+
+            usable = []
+            for chunk, extraction in zip(populated, extractions):
+                if isinstance(extraction, Exception):
+                    log.error("extraction.chunk_failed", page=chunk.page_number, error=str(extraction))
                     continue
-                concept_ids = await process_chunk(db, resolver, document.id, chunk.text)
+                usable.append(extraction)
+
+            # Embed EVERY chunk's candidates in one call, before the first write. Doing it per
+            # chunk still put chunk 2's network round-trip after chunk 1's flush — i.e. inside
+            # the open write transaction — which is what held SQLite's single write lock long
+            # enough to fail a concurrent upload with "database is locked".
+            flat_candidates = [candidate for extraction in usable for candidate in extraction.concepts]
+            flat_embeddings = resolver.embed_candidates(flat_candidates)
+
+            cursor = 0
+            for extraction in usable:
+                count = len(extraction.concepts)
+                concept_ids = insert_extraction(
+                    db, resolver, document.id, extraction, embeddings=flat_embeddings[cursor : cursor + count]
+                )
+                cursor += count
                 touched_concept_ids.update(dict.fromkeys(concept_ids))
             db.commit()
             log_extract.info("extraction.concepts_touched", count=len(touched_concept_ids))

@@ -1,9 +1,10 @@
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI, Response
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.api.v1.router import api_router
 from app.config import get_settings
@@ -44,6 +45,43 @@ def create_app() -> FastAPI:
     @app.get("/dashboard")
     async def dashboard() -> FileResponse:
         return FileResponse(STATIC_DIR / "dashboard.html")
+
+    @app.get("/upload")
+    async def upload_page() -> FileResponse:
+        """Drag-and-drop upload UI over POST /api/v1/documents. The only way into the system
+        was a hand-written multipart request: the Android companion app owns this job in the
+        design, but it has never been built, which left no usable upload path at all."""
+        return FileResponse(STATIC_DIR / "upload.html")
+
+    @app.exception_handler(OperationalError)
+    async def operational_error_handler(_request: Request, exc: OperationalError) -> JSONResponse:
+        """Database contention is a retry-able condition, not a bug in the caller's request.
+
+        SQLite serialises writes, so a long-running background write (ingestion) can push a
+        concurrent request past the busy timeout. That surfaced as an unhandled 500 whose body
+        was Starlette's plain-text "Internal Server Error" — which any client calling
+        `response.json()` then failed to parse, reporting a JSON syntax error instead of the
+        real problem. 503 + Retry-After says what actually happened and that retrying is sane.
+        """
+        message = str(exc.orig) if exc.orig else str(exc)
+        is_locked = "locked" in message.lower() or "busy" in message.lower()
+        logger.error("db.operational_error", error=message, locked=is_locked)
+        if is_locked:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "The database is busy processing another document. Please retry shortly."},
+                headers={"Retry-After": "5"},
+            )
+        return JSONResponse(status_code=500, content={"detail": "A database error prevented this request."})
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+        """Guarantees every error from this API is JSON. Starlette's default 500 is plain text,
+        so a browser client doing `response.json()` reports a parse error rather than the
+        failure. The detail stays generic — this API has no auth, and exception text can leak
+        connection strings and file paths (the same reasoning as /ready)."""
+        logger.error("request.unhandled_exception", error=str(exc), error_type=type(exc).__name__)
+        return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
     app.include_router(api_router)
     return app

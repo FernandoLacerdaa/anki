@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Anki — Add Documents</title>
+<style>
+  /* Same palette/tokens as dashboard.html — one visual system, not a second look. */
+  :root {
+    --surface-1: #fcfcfb;
+    --page: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --gridline: #e1e0d9;
+    --border: rgba(11, 11, 11, 0.10);
+    --status-good: #0ca30c;
+    --status-warning: #fab219;
+    --status-critical: #d03b3b;
+    --accent: #2a78d6;
+    --accent-soft: #cde2fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1: #1a1a19;
+      --page: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --gridline: #2c2c2a;
+      --border: rgba(255, 255, 255, 0.10);
+      --status-critical: #e66767;
+      --accent: #3987e5;
+      --accent-soft: #1c3252;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header { padding: 24px clamp(16px, 4vw, 40px); }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+  header a { color: var(--accent); text-decoration: none; }
+  header a:hover { text-decoration: underline; }
+
+  main {
+    padding: 0 clamp(16px, 4vw, 40px) 40px;
+    display: grid;
+    gap: 24px;
+    max-width: 840px;
+  }
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .card h2 {
+    margin: 0 0 16px;
+    font-size: 15px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  #dropzone {
+    border: 2px dashed var(--gridline);
+    border-radius: 12px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+    background: var(--page);
+  }
+  #dropzone:hover, #dropzone:focus-visible { border-color: var(--accent); outline: none; }
+  #dropzone.dragging { border-color: var(--accent); background: var(--accent-soft); }
+  #dropzone .primary { font-size: 17px; font-weight: 600; }
+  #dropzone .secondary { font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
+  #file-input { display: none; }
+
+  #queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  #queue:empty { display: none; }
+  #queue li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 16px;
+    align-items: center;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--page);
+  }
+  .row-name { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+  .row-detail { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); }
+  .row-detail a { color: var(--accent); }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot-pending  { background: var(--text-muted); }
+  .dot-working  { background: var(--status-warning); }
+  .dot-done     { background: var(--status-good); }
+  .dot-error    { background: var(--status-critical); }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .dot-working { animation: pulse 1.4s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .dot-working { animation: none; } }
+
+  .note {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    margin: 0;
+  }
+  .note strong { color: var(--text-primary); }
+  .note + .note { margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Add Documents</h1>
+  <p>Each PDF becomes a Study Space — parsed, mapped into concepts, and turned into lessons.
+     Then see it on the <a href="/dashboard">dashboard</a>.</p>
+</header>
+
+<main>
+  <section class="card">
+    <div id="dropzone" tabindex="0" role="button" aria-label="Choose files to upload">
+      <div class="primary">Drop PDFs here</div>
+      <div class="secondary">or click to browse</div>
+    </div>
+    <input type="file" id="file-input" multiple accept="application/pdf,.pdf" />
+  </section>
+
+  <section class="card" id="queue-card" hidden>
+    <h2>This session</h2>
+    <ul id="queue"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Before you upload</h2>
+    <p class="note"><strong>Processing costs money.</strong> Extraction, expansion and embeddings
+      each call the configured LLM provider on your API key. A dense PDF costs more than a short one.</p>
+    <p class="note"><strong>Text-layer PDFs only.</strong> Scanned pages need the system
+      <code>tesseract</code> binary, which isn't installed here — those fail at the parse stage.</p>
+    <p class="note">Processing continues server-side even if you close this page; the dashboard
+      will catch up on its own.</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var dropzone = document.getElementById("dropzone");
+  var fileInput = document.getElementById("file-input");
+  var queue = document.getElementById("queue");
+  var queueCard = document.getElementById("queue-card");
+
+  // Poll a document until the pipeline reaches a terminal state. Backs off so a slow
+  // document doesn't hammer the API: the pipeline takes tens of seconds, not milliseconds.
+  var POLL_START_MS = 1500;
+  var POLL_MAX_MS = 8000;
+  var POLL_GIVE_UP_MS = 15 * 60 * 1000;
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function addRow(filename) {
+    queueCard.hidden = false;
+    var li = el("li");
+    var name = el("div", "row-name", filename);
+    var pill = el("span", "status-pill");
+    var dot = el("span", "status-dot dot-pending");
+    var label = el("span", null, "queued");
+    pill.appendChild(dot);
+    pill.appendChild(label);
+    var detail = el("div", "row-detail", "");
+    li.appendChild(name);
+    li.appendChild(pill);
+    li.appendChild(detail);
+    queue.insertBefore(li, queue.firstChild);
+    return {
+      set: function (state, text) {
+        dot.className = "status-dot dot-" + state;
+        label.textContent = text;
+      },
+      detail: function (text) { detail.textContent = text; },
+      detailNode: detail
+    };
+  }
+
+  function statusFor(status) {
+    if (status === "processed") return ["done", "processed"];
+    if (status === "error") return ["error", "failed"];
+    if (status === "processing") return ["working", "processing"];
+    return ["working", status];
+  }
+
+  function poll(documentId, row, delay, elapsed) {
+    if (elapsed > POLL_GIVE_UP_MS) {
+      row.set("error", "timed out");
+      row.detail("Still not finished after 15 minutes — check the worker logs.");
+      return;
+    }
+    window.setTimeout(function () {
+      fetch("/api/v1/documents/" + encodeURIComponent(documentId))
+        .then(readBody)
+        .then(function (doc) {
+          var pair = statusFor(doc.status);
+          row.set(pair[0], pair[1]);
+
+          if (doc.status === "processed") {
+            row.detail("");
+            var link = el("a", null, "Open the dashboard →");
+            link.href = "/dashboard";
+            row.detailNode.appendChild(link);
+            return;
+          }
+          if (doc.status === "error") {
+            row.detail(doc.error_message || "The pipeline reported an error.");
+            return;
+          }
+          poll(documentId, row, Math.min(delay * 1.5, POLL_MAX_MS), elapsed + delay);
+        })
+        .catch(function (error) {
+          // A transient failure shouldn't abandon a document that is still processing.
+          poll(documentId, row, Math.min(delay * 1.5, POLL_MAX_MS), elapsed + delay);
+        });
+    }, delay);
+  }
+
+  // Never call response.json() directly. A server error can carry a plain-text or HTML body,
+  // and parsing that throws a JSON syntax error ("The string did not match the expected pattern"
+  // in Safari) which then gets reported to the user INSTEAD of the actual failure. Read the body
+  // as text first, then decide.
+  function readBody(response) {
+    return response.text().then(function (text) {
+      var parsed = null;
+      if (text) {
+        try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+      }
+      if (response.ok) {
+        if (parsed === null) throw new Error("Server sent a malformed response (HTTP " + response.status + ").");
+        return parsed;
+      }
+      if (parsed && parsed.detail) throw new Error(parsed.detail);
+      // Non-JSON error body: show the status, plus a short snippet if it's readable text.
+      var snippet = (text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
+      throw new Error("HTTP " + response.status + (snippet ? ": " + snippet : ""));
+    });
+  }
+
+  function upload(file) {
+    var row = addRow(file.name);
+    row.set("working", "uploading");
+
+    var form = new FormData();
+    form.append("file", file, file.name);
+
+    fetch("/api/v1/documents", { method: "POST", body: form })
+      .then(readBody)
+      .then(function (doc) {
+        row.set("working", "processing");
+        row.detail("Parsing, extracting concepts, generating lessons…");
+        poll(doc.id, row, POLL_START_MS, 0);
+      })
+      .catch(function (error) {
+        row.set("error", "failed");
+        row.detail(String(error.message || error));
+      });
+  }
+
+  function handleFiles(fileList) {
+    Array.prototype.forEach.call(fileList, upload);
+  }
+
+  dropzone.addEventListener("click", function () { fileInput.click(); });
+  dropzone.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  fileInput.addEventListener("change", function () {
+    handleFiles(fileInput.files);
+    fileInput.value = "";  // so the same file can be picked again
+  });
+
+  ["dragenter", "dragover"].forEach(function (name) {
+    dropzone.addEventListener(name, function (event) {
+      event.preventDefault();
+      dropzone.classList.add("dragging");
+    });
+  });
+  ["dragleave", "drop"].forEach(function (name) {
+    dropzone.addEventListener(name, function (event) {
+      event.preventDefault();
+      dropzone.classList.remove("dragging");
+    });
+  });
+  dropzone.addEventListener("drop", function (event) {
+    if (event.dataTransfer && event.dataTransfer.files) handleFiles(event.dataTransfer.files);
+  });
+
+  // Dropping a file anywhere else in the window shouldn't make the browser navigate to it.
+  window.addEventListener("dragover", function (e) { e.preventDefault(); });
+  window.addEventListener("drop", function (e) { e.preventDefault(); });
+}());
+</script>
+
+</body>
+</html>

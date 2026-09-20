@@ -98,3 +98,62 @@ def test_upload_filename_cannot_escape_its_storage_prefix(client):
     assert stored_key.endswith(f"/{document_id}/passwd")
     assert ".." not in stored_key
     assert response.json()["filename"] == "passwd"
+
+
+def test_upload_page_served(client):
+    response = client.get("/upload")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "/api/v1/documents" in response.text
+
+
+def test_database_lock_returns_retryable_json_not_a_plain_text_500(client, monkeypatch):
+    """A busy database must not surface as an unparseable 500.
+
+    SQLite serialises writes, so a long background write (ingestion) can push a concurrent
+    upload past the busy timeout. That used to escape as Starlette's plain-text "Internal Server
+    Error", and a browser client calling response.json() on it reported a JSON syntax error —
+    "The string did not match the expected pattern" — instead of the real cause.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    def locked(*_args, **_kwargs):
+        raise OperationalError("INSERT INTO documents", {}, Exception("database is locked"))
+
+    monkeypatch.setattr("app.api.v1.documents.get_or_create_default_user", locked)
+
+    response = client.post(
+        "/api/v1/documents",
+        files={"file": ("busy.pdf", b"%PDF-1.4 x", "application/pdf")},
+    )
+
+    assert response.status_code == 503
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["Retry-After"] == "5"
+    assert "busy" in response.json()["detail"].lower()
+
+
+def test_unexpected_errors_are_json_too(client, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("something internal")
+
+    monkeypatch.setattr("app.api.v1.documents.get_or_create_default_user", boom)
+
+    # raise_server_exceptions=False makes TestClient return the handler's response instead of
+    # re-raising, which is what a real HTTP client (and the upload page) actually receives.
+    # The `client` fixture has already installed the dependency overrides on this same app.
+    with TestClient(app, raise_server_exceptions=False) as raw_client:
+        response = raw_client.post(
+            "/api/v1/documents",
+            files={"file": ("boom.pdf", b"%PDF-1.4 x", "application/pdf")},
+        )
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["detail"] == "Internal server error."
+    # The raw exception text must not reach an unauthenticated client.
+    assert "something internal" not in response.text

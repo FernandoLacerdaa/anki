@@ -1,3 +1,4 @@
+from app.config import get_settings
 from app.core.llm.base import GenerationRequest
 from app.core.llm.factory import get_llm_client
 from app.core.retry import retry_async
@@ -90,6 +91,10 @@ async def extract_from_chunk(chunk_text: str) -> ExtractionResult:
         system=system,
         messages=[{"role": "user", "content": chunk_text}],
         max_tokens=4096,  # typed nodes + verbatim LaTeX are strictly more output than prose titles
+        # Extraction is schema-constrained transcription of what the chunk already says, not
+        # teaching — so it runs on the fast model when one is configured. Falls back to the
+        # default model when LLM_FAST_MODEL is unset, which is the pre-existing behaviour.
+        model=get_settings().llm_fast_model,
     )
     raw = await get_llm_client().generate_structured(request, EXTRACTION_JSON_SCHEMA)
     return ExtractionResult.model_validate(raw)

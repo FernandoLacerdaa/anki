@@ -339,3 +339,125 @@ def test_empty_document_produces_no_insight(client, fake_llm_client):
     assert concepts == []
     assert insights == []
     assert fake_llm_client.extraction_calls == 0
+
+
+class SlowFakeLLMClient(FakeLLMClient):
+    """FakeLLMClient with a fixed per-call delay, and a record of how many calls overlapped.
+
+    Wall-clock alone would be a flaky assertion on a loaded machine, so the peak-concurrency
+    counter is the real signal: it is >1 only if calls genuinely ran at the same time.
+    """
+
+    DELAY_SECONDS = 0.05
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.in_flight = 0
+        self.peak_in_flight = 0
+
+    async def generate_structured(self, request: GenerationRequest, json_schema: dict) -> dict:
+        import asyncio
+
+        self.in_flight += 1
+        self.peak_in_flight = max(self.peak_in_flight, self.in_flight)
+        try:
+            await asyncio.sleep(self.DELAY_SECONDS)
+            return await super().generate_structured(request, json_schema)
+        finally:
+            self.in_flight -= 1
+
+
+@pytest.fixture()
+def slow_fake_llm_client(monkeypatch):
+    fake_client = SlowFakeLLMClient()
+    for target in (
+        "app.pipeline.extraction.concept_extractor.get_llm_client",
+        "app.pipeline.generation.teacher_agent.get_llm_client",
+        "app.pipeline.generation.adaptive_teacher.get_llm_client",
+        "app.pipeline.knowledge_expansion.engine.get_llm_client",
+        "app.pipeline.study_space.metadata.get_llm_client",
+    ):
+        monkeypatch.setattr(target, lambda: fake_client)
+    return fake_client
+
+
+def test_ingestion_runs_independent_llm_calls_concurrently(client, slow_fake_llm_client):
+    """Ingestion issues many independent calls (per chunk, per opportunity, per concept).
+
+    Running them one at a time made an upload cost the SUM of every latency, which is what made
+    processing a document take tens of seconds. This asserts they overlap.
+    """
+    pdf_bytes = _make_two_page_pdf()
+
+    client.post("/api/v1/documents", files={"file": ("slow.pdf", pdf_bytes, "application/pdf")})
+
+    assert slow_fake_llm_client.peak_in_flight > 1, (
+        "no two LLM calls ever overlapped — the pipeline is still fully sequential"
+    )
+
+
+def test_ingestion_respects_the_configured_concurrency_ceiling(client, slow_fake_llm_client, monkeypatch):
+    """Unbounded fan-out only hurts under real load: a provider rate limit, or one student's
+    upload starving everyone else's. The ceiling is what makes this safe to scale."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("LLM_MAX_CONCURRENCY", "2")
+    get_settings.cache_clear()
+
+    pdf_bytes = _make_two_page_pdf()
+    client.post("/api/v1/documents", files={"file": ("bounded.pdf", pdf_bytes, "application/pdf")})
+
+    assert slow_fake_llm_client.peak_in_flight <= 2, (
+        f"peaked at {slow_fake_llm_client.peak_in_flight} concurrent calls, ceiling was 2"
+    )
+    get_settings.cache_clear()
+
+
+def test_chunk_concepts_are_embedded_in_one_call_before_any_write(client, fake_llm_client, monkeypatch):
+    """The "database is locked" regression.
+
+    ConceptResolver.resolve embedded ONE candidate per call. Resolving a chunk therefore issued a
+    synchronous provider round-trip per concept — and after the first flush, SQLite's single write
+    lock is already held, so every later round-trip happened inside an open write transaction. A
+    real document held the lock ~60s (past the 15s busy timeout) and a concurrent upload's INSERT
+    failed with OperationalError: database is locked.
+
+    Two things are asserted: the batch is embedded in one call, and no embedding call happens
+    after the first DB write for that chunk.
+    """
+    from app.pipeline.extraction.dedup import ConceptResolver
+
+    events = []
+
+    class RecordingEmbeddingClient(FakeEmbeddingClient):
+        def embed(self, texts):
+            events.append(("embed", len(texts)))
+            return super().embed(texts)
+
+    monkeypatch.setattr("app.pipeline.ingest.get_embedding_client", lambda: RecordingEmbeddingClient())
+
+    original_flush = ConceptResolver._resolve_with_embedding
+
+    def recording_resolve(self, candidate, embedding, document_id):
+        events.append(("write", candidate.title))
+        return original_flush(self, candidate, embedding, document_id)
+
+    monkeypatch.setattr(ConceptResolver, "_resolve_with_embedding", recording_resolve)
+
+    client.post("/api/v1/documents", files={"file": ("lock.pdf", _make_two_page_pdf(), "application/pdf")})
+
+    embed_events = [e for e in events if e[0] == "embed"]
+    assert embed_events, "no embedding calls recorded — the fixture did not take effect"
+    # A chunk with N concepts must cost ONE call carrying N texts, not N calls of one text each.
+    assert any(count > 1 for _name, count in embed_events), (
+        f"every embedding call carried a single text ({embed_events}) — still one round-trip per concept"
+    )
+
+    # No embedding call may follow the first write: that is the pattern that held the lock.
+    first_write = next((i for i, e in enumerate(events) if e[0] == "write"), None)
+    assert first_write is not None
+    after_first_write = [e for e in events[first_write:] if e[0] == "embed"]
+    assert not after_first_write, (
+        f"{len(after_first_write)} embedding call(s) ran after the first write — network I/O is "
+        "back inside the open write transaction"
+    )

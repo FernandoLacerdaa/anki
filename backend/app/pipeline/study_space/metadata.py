@@ -21,6 +21,7 @@ import json
 import structlog
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.core.llm.base import GenerationRequest
 from app.core.llm.factory import get_llm_client
 from app.core.retry import retry_async
@@ -63,7 +64,14 @@ async def _generate_metadata(filename: str, concept_names: list[str]) -> dict:
         f"Extracted concepts ({len(concept_names)} total): {concept_list}\n\n"
         "Produce the study space metadata."
     )
-    request = GenerationRequest(system=_SYSTEM_PROMPT, messages=[{"role": "user", "content": user_message}], max_tokens=512)
+    request = GenerationRequest(
+        system=_SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": user_message}],
+        max_tokens=512,
+        # A title, a one-line description and a subject label from a list of concept names —
+        # mechanical enough for the fast model. Unset LLM_FAST_MODEL keeps the default model.
+        model=get_settings().llm_fast_model,
+    )
     return await get_llm_client().generate_structured(request, METADATA_JSON_SCHEMA)
 
 

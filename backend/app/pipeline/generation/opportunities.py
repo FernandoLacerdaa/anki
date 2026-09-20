@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.core.concurrency import map_bounded
 from app.db.base import SessionLocal
 from app.db.models import Concept, ContentItem, NotificationQueueItem
 from app.pipeline.generation.adaptive_teacher import generate_teaching_response
@@ -171,11 +172,18 @@ async def generate_document_opportunities(
     items: list[ContentItem] = []
     used_strategies: set[str] = set()
 
+    # Planning first, generation second. Choosing WHICH angle to teach is deterministic and
+    # purely local (strategy_selector runs no LLM), so the whole plan can be decided up front —
+    # and once it is, the generation calls are independent of each other and run concurrently.
+    # Previously each call waited for the one before it purely because the *selection* was
+    # interleaved with it, which made a 5-opportunity document cost five round-trips end to end.
+    #
     # Round-robin across concepts rather than exhausting the first one: five angles on the
     # document's five most central ideas teaches more than five angles on its single most central
     # idea. Falls back to revisiting concepts only once every concept has had a turn.
+    plan: list[tuple[Concept, object]] = []
     concept_cursor = 0
-    while len(items) < limit:
+    while len(plan) < limit:
         if not ranked:
             break
         concept = ranked[concept_cursor % len(ranked)]
@@ -193,14 +201,35 @@ async def generate_document_opportunities(
             if selection is None:
                 continue
 
-        strategy = get_strategy(selection.strategy)
-        response = await generate_teaching_response(
+        plan.append((concept, selection))
+        used_strategies.add(selection.strategy)
+
+    if not plan:
+        return []
+
+    responses = await map_bounded(
+        plan,
+        lambda pair: generate_teaching_response(
             db,
             user_id,
-            concept.id,
+            pair[0].id,
             content_type=OPPORTUNITY_CONTENT_TYPE,
-            strategy=selection,
-        )
+            strategy=pair[1],
+        ),
+    )
+
+    for (concept, selection), response in zip(plan, responses):
+        if isinstance(response, Exception):
+            logger.error(
+                "opportunity.generation_failed",
+                document_id=document_id,
+                concept_id=concept.id,
+                strategy=selection.strategy,
+                error=str(response),
+            )
+            continue
+
+        strategy = get_strategy(selection.strategy)
 
         item = ContentItem(
             concept_id=concept.id,
@@ -213,17 +242,15 @@ async def generate_document_opportunities(
             grounding=response.grounding,
         )
         db.add(item)
-        # Commit per item, not once at the end. `flush` alone opens a write transaction that would
-        # then stay open across the NEXT iteration's multi-second LLM call — on SQLite that holds
-        # the database's single write lock the whole time, and any concurrent request (the student
-        # asking for their next lesson) blocks until the busy timeout and fails with "database is
-        # locked". Committing here keeps the lock held for milliseconds instead of minutes, and
-        # each opportunity is independently useful, so a partial batch is a fine outcome.
+        # Commit per item. The original reason was that a held transaction would span the NEXT
+        # iteration's multi-second LLM call and keep SQLite's single write lock for minutes —
+        # no longer true now that every call finished before this loop starts. It stays because
+        # each opportunity is independently useful, so a failure partway through should leave the
+        # earlier ones persisted rather than roll the batch back.
         db.commit()
         db.refresh(item)
         items.append(item)
 
-        used_strategies.add(selection.strategy)
         logger.info(
             "opportunity.generated",
             document_id=document_id,

@@ -37,8 +37,65 @@ class ConceptResolver:
             (concept, decode_embedding(concept.embedding)) for concept in query.all()
         ]
 
+    @staticmethod
+    def _embedding_text(candidate: CandidateConcept) -> str:
+        return f"{candidate.node_type} {candidate.title}: {candidate.summary}"
+
+    def embed_candidates(self, candidates: list[CandidateConcept]) -> list[list[float]]:
+        """Embed candidates with no DB access at all, so the caller can get every network call
+        out of the way before opening a write transaction. Ingestion embeds the whole document's
+        candidates in one call this way — see resolve_many."""
+        if not candidates:
+            return []
+        return self.embedding_client.embed([self._embedding_text(c) for c in candidates])
+
+    def resolve_many(
+        self,
+        candidates: list[CandidateConcept],
+        document_id: str,
+        embeddings: list[list[float]] | None = None,
+    ) -> list[tuple[Concept, bool]]:
+        """Resolve a whole chunk's candidates, embedding them in ONE call, before any DB write.
+
+        This ordering is the fix for a production "database is locked" failure, and it is the
+        reason this method exists at all. `resolve` embeds a single candidate, so resolving a
+        chunk meant one synchronous HTTP round-trip per concept — and after the first `flush`
+        below, SQLite's single write lock is already held. Every later round-trip was therefore
+        network I/O performed *inside* an open write transaction, holding the lock for as long as
+        the embedding provider took: measured at ~60s for one document, far past the 15s busy
+        timeout, so a concurrent upload's INSERT died with "database is locked".
+
+        Embedding the batch up front means the write transaction opens only once every network
+        call has already returned. It also collapses N provider round-trips into one.
+
+        Order is preserved and resolution stays strictly sequential: each candidate is matched
+        against a pool that already contains the ones before it, so cross-chunk merge behaviour
+        is identical to resolving them one at a time.
+
+        `embeddings` lets the caller supply vectors computed earlier. Ingestion uses it to embed
+        every chunk's candidates in a single call up front: otherwise chunk 2's embedding call
+        would land after chunk 1's writes, which is the same lock-holding pattern one level up.
+        """
+        if not candidates:
+            return []
+
+        if embeddings is None:
+            embeddings = self.embed_candidates(candidates)
+        return [
+            self._resolve_with_embedding(candidate, embedding, document_id)
+            for candidate, embedding in zip(candidates, embeddings)
+        ]
+
     def resolve(self, candidate: CandidateConcept, document_id: str) -> tuple[Concept, bool]:
-        """Returns (concept, was_merged).
+        """Single-candidate resolution. Prefer `resolve_many` for a batch — see its docstring for
+        why embedding one at a time holds SQLite's write lock across network calls."""
+        embedding = self.embedding_client.embed([self._embedding_text(candidate)])[0]
+        return self._resolve_with_embedding(candidate, embedding, document_id)
+
+    def _resolve_with_embedding(
+        self, candidate: CandidateConcept, embedding: list[float], document_id: str
+    ) -> tuple[Concept, bool]:
+        """Returns (concept, was_merged). Pure CPU + DB; performs no network I/O, deliberately.
 
         Merging is gated on matching `node_type`, not similarity alone. "Bayes' Rule" (formula)
         and "Proof of Bayes' Rule" (proof) sit far above the similarity threshold — they are
@@ -47,8 +104,6 @@ class ConceptResolver:
         exact distinction the typed graph exists to draw, and would make a derivation
         unteachable by silently merging it into the formula it derives.
         """
-        embedding = self.embedding_client.embed([f"{candidate.node_type} {candidate.title}: {candidate.summary}"])[0]
-
         for existing_concept, existing_embedding in self._pool:
             if existing_concept.node_type != candidate.node_type:
                 continue

@@ -26,6 +26,7 @@ bound, deduplicate, filter, and rank that expertise, not to pretend it invented 
 import structlog
 from sqlalchemy.orm import Session
 
+from app.core.concurrency import map_bounded
 from app.core.llm.base import GenerationRequest
 from app.core.llm.factory import get_llm_client
 from app.core.observability import timed_stage
@@ -131,6 +132,16 @@ async def expand_concept(db: Session, concept: Concept, limit: int = DEFAULT_EXP
     expansions this concept already has (one per type), and drops anything the LLM flags as already
     in the notes or rates below the value floor. Caller commits."""
     candidates = await _propose_expansions(db, concept, limit)
+    return persist_expansions(db, concept, candidates)
+
+
+def persist_expansions(
+    db: Session, concept: Concept, candidates: list[ExpansionCandidate]
+) -> list[ExpansionOpportunity]:
+    """The synchronous half of `expand_concept`, split out so a batch of concepts can have their
+    proposals generated concurrently and then be written one at a time. Writes must not interleave
+    with each other: dedup here is against rows this same batch may have just added, and the
+    Session is not safe to mutate from several coroutines at once."""
     existing_types = _existing_types_for_concept(db, concept.id)
 
     created: list[ExpansionOpportunity] = []
@@ -200,8 +211,17 @@ async def run_knowledge_expansion(
 
     created: list[ExpansionOpportunity] = []
     with timed_stage("expansion_generation", user_id=user_id) as log:
-        for concept in targets:
-            created.extend(await expand_concept(db, concept, expansions_per_concept))
+        # One proposal call per concept, and the concepts are independent — so ask for all of
+        # them at once (bounded) instead of paying for each round-trip in series. Persisting
+        # stays sequential; see persist_expansions.
+        proposals = await map_bounded(
+            targets, lambda concept: _propose_expansions(db, concept, expansions_per_concept)
+        )
+        for concept, candidates in zip(targets, proposals):
+            if isinstance(candidates, Exception):
+                log.error("expansion.concept_failed", concept_id=concept.id, error=str(candidates))
+                continue
+            created.extend(persist_expansions(db, concept, candidates))
         db.commit()
         for opportunity in created:
             db.refresh(opportunity)
