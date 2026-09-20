@@ -1,3 +1,6 @@
+import uuid
+from pathlib import PurePosixPath
+
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -21,10 +24,21 @@ async def upload_document(
 ) -> Document:
     user = get_or_create_default_user(db)
 
+    filename = PurePosixPath(file.filename or "untitled").name or "untitled"
+
+    # The id is generated here rather than left to the model's flush-time default because the
+    # storage key needs it *before* the object is written. Keying on (user, filename) alone made
+    # the key non-unique: re-uploading a file with a name already used silently overwrote the
+    # previous upload's blob, leaving two rows pointing at one object — and deleting either Study
+    # Space then purged the survivor's file too. The filename is kept in the key purely so the
+    # bucket stays human-browsable; uniqueness comes from the id.
+    document_id = str(uuid.uuid4())
+
     document = Document(
+        id=document_id,
         user_id=user.id,
-        filename=file.filename or "untitled",
-        storage_key=f"documents/{user.id}/{file.filename}",
+        filename=filename,
+        storage_key=f"documents/{user.id}/{document_id}/{filename}",
         content_type=file.content_type,
         status="uploaded",
     )

@@ -58,3 +58,43 @@ def test_list_documents_ordering_is_deterministic_across_repeated_calls(client):
     first_call = [d["id"] for d in client.get("/api/v1/documents").json()]
     second_call = [d["id"] for d in client.get("/api/v1/documents").json()]
     assert first_call == second_call
+
+
+def test_same_filename_uploaded_twice_keeps_both_blobs(client):
+    """Re-uploading a file whose name was already used must not clobber the first upload.
+
+    The storage key used to be `documents/{user_id}/{filename}`, which is not unique in a
+    single-user app: the second upload overwrote the first one's object, leaving two Document
+    rows pointing at one blob. Deleting either Study Space then purged the other's file too,
+    because deletion removes the object by storage_key.
+    """
+    first = client.post("/api/v1/documents", files={"file": ("lecture.pdf", b"%PDF-1.4 first", "application/pdf")})
+    second = client.post("/api/v1/documents", files={"file": ("lecture.pdf", b"%PDF-1.4 second", "application/pdf")})
+
+    assert first.json()["id"] != second.json()["id"]
+    assert len(client.fake_storage.objects) == 2
+    assert sorted(client.fake_storage.objects.values()) == [b"%PDF-1.4 first", b"%PDF-1.4 second"]
+
+
+def test_storage_key_is_scoped_by_document_id(client):
+    response = client.post("/api/v1/documents", files={"file": ("lecture.pdf", b"%PDF-1.4 x", "application/pdf")})
+
+    document_id = response.json()["id"]
+    stored_key = next(iter(client.fake_storage.objects))
+    assert document_id in stored_key
+    assert stored_key.endswith("/lecture.pdf")
+
+
+def test_upload_filename_cannot_escape_its_storage_prefix(client):
+    """A filename is client-supplied, so a traversal-shaped one must not steer the key."""
+    response = client.post(
+        "/api/v1/documents",
+        files={"file": ("../../etc/passwd", b"%PDF-1.4 x", "application/pdf")},
+    )
+
+    document_id = response.json()["id"]
+    stored_key = next(iter(client.fake_storage.objects))
+    assert stored_key.startswith("documents/")
+    assert stored_key.endswith(f"/{document_id}/passwd")
+    assert ".." not in stored_key
+    assert response.json()["filename"] == "passwd"
