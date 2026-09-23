@@ -31,6 +31,7 @@ import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.anki.wearos.data.api.dto.StudySpaceCardDto
+import com.anki.wearos.presentation.components.ErrorState
 import com.anki.wearos.presentation.components.MessageState
 import com.anki.wearos.presentation.components.ProgressTrack
 import com.anki.wearos.presentation.components.StudySpaceCardSkeleton
@@ -44,7 +45,7 @@ import com.anki.wearos.presentation.theme.AnkiSpacing
  * Tap to study; press and hold to remove. */
 @Composable
 fun LibraryScreen(
-    onOpenSpace: (notificationId: String, spaceTitle: String) -> Unit,
+    onOpenSpace: (notificationId: String, spaceTitle: String, spaceId: String) -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -53,9 +54,9 @@ fun LibraryScreen(
         // A skeleton of the real list, not a spinner: it shows the shape of what's coming and the
         // list doesn't jump when content lands (DESIGN.md prefers skeletons).
         is LibraryUiState.Loading -> LibrarySkeleton()
-        is LibraryUiState.Error -> MessageState(
-            title = "Can't reach your library",
-            detail = "Check the connection and try again.",
+        is LibraryUiState.Error -> ErrorState(
+            error = current.error,
+            onRetry = { viewModel.refresh() },
         )
         is LibraryUiState.Empty -> MessageState(
             title = "Nothing to study yet",
@@ -72,7 +73,7 @@ fun LibraryScreen(
             } else {
                 LibraryList(
                     current = current,
-                    onOpen = { space -> viewModel.openSpace(space.id) { id -> onOpenSpace(id, space.title) } },
+                    onOpen = { space -> viewModel.openSpace(space.id) { id -> onOpenSpace(id, space.title, space.id) } },
                     onRequestDelete = { space -> viewModel.requestDelete(space) },
                 )
             }
@@ -104,6 +105,17 @@ private fun LibraryList(
                 onClick = { onOpen(space) },
                 onLongClick = { onRequestDelete(space) },
             )
+        }
+        current.openFailure?.let { failure ->
+            item {
+                Text(
+                    failure.title,
+                    style = MaterialTheme.typography.caption2,
+                    color = MaterialTheme.colors.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = AnkiSpacing.tight),
+                )
+            }
         }
         item {
             Text(

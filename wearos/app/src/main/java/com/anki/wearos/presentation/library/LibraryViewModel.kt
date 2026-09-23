@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anki.wearos.data.api.dto.StudySpaceCardDto
 import com.anki.wearos.data.repository.LearningRepository
+import com.anki.wearos.presentation.components.UserFacingError
+import com.anki.wearos.presentation.components.toUserFacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +22,13 @@ sealed interface LibraryUiState {
         val spaces: List<StudySpaceCardDto>,
         val opening: Boolean = false,
         val pendingDelete: StudySpaceCardDto? = null,
+        /** A space failed to open. Shown inline under the list rather than replacing it: the
+         * library is still perfectly usable, and blanking a working screen to report that one tap
+         * failed loses more than it explains. */
+        val openFailure: UserFacingError? = null,
     ) : LibraryUiState
     data object Empty : LibraryUiState
-    data class Error(val message: String) : LibraryUiState
+    data class Error(val error: UserFacingError) : LibraryUiState
 }
 
 /** The Study Library is the watch's home (IMPROVEMENTS.md). It lists Study Spaces — a single
@@ -48,7 +54,7 @@ class LibraryViewModel @Inject constructor(
                 val spaces = repository.listStudySpaces()
                 _uiState.value = if (spaces.isEmpty()) LibraryUiState.Empty else LibraryUiState.Ready(spaces)
             } catch (e: Exception) {
-                _uiState.value = LibraryUiState.Error("Can't reach the backend — check your connection.")
+                _uiState.value = LibraryUiState.Error(e.toUserFacing())
             }
         }
     }
@@ -66,14 +72,17 @@ class LibraryViewModel @Inject constructor(
     fun openSpace(studySpaceId: String, onOpened: (notificationId: String) -> Unit) {
         val current = _uiState.value
         if (current !is LibraryUiState.Ready || current.opening) return
-        _uiState.value = current.copy(opening = true)
+        _uiState.value = current.copy(opening = true, openFailure = null)
         viewModelScope.launch {
             try {
                 val notification = repository.nextInSpace(studySpaceId)
-                _uiState.value = current.copy(opening = false)
+                _uiState.value = current.copy(opening = false, openFailure = null)
                 onOpened(notification.id)
             } catch (e: Exception) {
-                _uiState.value = current.copy(opening = false)
+                // Previously this swallowed the failure entirely: the card un-dimmed and nothing
+                // else happened, so a tap on an unreachable backend looked like the app had
+                // ignored the student. Silence is not an acceptable response to a tap.
+                _uiState.value = current.copy(opening = false, openFailure = e.toUserFacing())
             }
         }
     }

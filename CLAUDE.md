@@ -1,0 +1,156 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+An AI learning companion: uploaded documents become a per-document knowledge graph, and a
+deterministic orchestrator decides what to teach next, delivered as short interactions on a Wear OS
+watch. The goal is mental-model construction, not flashcard recall (despite the repo name, this is
+unrelated to the Anki flashcard app).
+
+`backend/` owns all intelligence. `wearos/` and `android/` are thin REST clients.
+
+`wearos/` **compiles and packages, but has never been run.** The toolchain does exist here, contrary
+to what this file and `wearos/README.md` long claimed — Android Studio's bundled JDK 21 plus the
+installed SDK are enough:
+
+```bash
+cd wearos
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+./gradlew :app:assembleDebug          # verified: BUILD SUCCESSFUL, produces a debug APK
+```
+
+Use it — a Wear OS change that hasn't been compiled isn't finished. There is no AVD and no attached
+device, though, so nothing has been rendered or executed: don't claim runtime behaviour works.
+`android/` remains uncompiled.
+
+## Commands
+
+```bash
+make up          # docker compose up --build (api + worker + minio); API on :8000
+make down
+make migrate     # alembic upgrade head inside the api container
+make seed        # python -m app.db.seed
+make test        # cd backend && .venv/bin/pytest
+make logs
+```
+
+Backend dev without Docker (venv already exists at `backend/.venv`):
+
+```bash
+cd backend
+.venv/bin/pytest                                          # full suite, ~266 tests, ~13s
+.venv/bin/pytest app/tests/test_orchestrator.py           # one file
+.venv/bin/pytest app/tests/test_orchestrator.py::test_x   # one test
+.venv/bin/alembic revision --autogenerate -m "message"    # new migration
+.venv/bin/uvicorn app.main:app --reload
+```
+
+No linter or formatter is configured — don't invent one. Async tests call `asyncio.run()` directly
+rather than using `pytest-asyncio` markers; follow that pattern.
+
+## Architecture
+
+### The core separation: decide vs. generate
+
+This is the invariant most likely to be violated by a careless change.
+
+- **Learning Orchestrator** (`app/pipeline/orchestrator/`) decides *what* to teach.
+  **100% deterministic — no LLM call, ever.** `candidates.py` enumerates eligible
+  `(concept, content_type)` pairs; `scoring.py` combines 11 named components into one score;
+  `explanation.py` is pure serialization of that breakdown, never a new inference.
+- **Teacher Agent** (`app/pipeline/generation/`) is the only place that generates teaching content.
+
+Two rules inside scoring: **no hidden weights** (every factor appears in `ScoringWeights` and
+surfaces in `ScoreBreakdown.components`/`.contributions`), and **stable ordering** (ties break on
+`(concept_id, content_type)` so identical inputs always rank identically).
+
+### Study Spaces are the scope key
+
+A "Study Space" is a `Document` row (kept to avoid churning every API and test). Its `id` is passed
+around as `study_space_id` and scopes almost everything:
+
+- Concept dedup never merges across spaces (`ConceptResolver(study_space_id=...)`) — the same term
+  in two spaces stays two nodes. This is what makes deletion safe: a concept belongs to exactly one
+  space, so purging one can't orphan another. Only the `User` row is shared.
+- `select_next(study_space_id=...)` confines the decision to the chosen space.
+- Space metadata (title, subject, difficulty, concept count) is generated once at ingestion and
+  stored permanently (`pipeline/study_space/metadata.py`) — never recomputed per request.
+
+### Precompute-first serving (the latency mandate)
+
+**The watch path must make no synchronous LLM call.** `pipeline/notification/engine.py`
+(`serve_next_notification`) ranks candidates in pure SQL, then serves the highest-ranked concept
+that already has an unserved pre-generated opportunity in the pool — ~35-70ms, `served_from:
+precomputed_pool`. Live generation (~3s) is a fallback for a genuinely empty pool only.
+
+The pool is filled at ingestion (`opportunities_per_document`) and reactively topped up in the
+background when it drops below `opportunity_pool_min`. Two consequences worth remembering: generation
+**commits per item** (holding SQLite's write lock across a multi-second LLM call caused
+`database is locked`), and SQLite runs in WAL mode with a busy timeout.
+
+### Ingestion pipeline
+
+`pipeline/ingest.py` runs on a worker thread with its own DB session:
+fetch+parse → clean → chunk → extract concepts → dedup/merge via embeddings → insert into graph →
+knowledge expansion → generate opportunity pool → study-space metadata. Each stage is wrapped in
+`timed_stage` for structured timing logs.
+
+### Student model
+
+`pipeline/student_model/`: FSRS state (stability/difficulty/retrievability) + composite signals +
+a discrete `knowledge_state` machine. `derive_knowledge_state()` is a pure function with a subtle
+contract — the caller must apply the FSRS update and recompute composites *before* calling it, but
+must pass `pre_review_retrievability` from the **old** card, or decay detection is masked by the
+answer that just succeeded.
+
+`response_type` is one of `knew_it | didnt_know | interesting | explain_more`. Only the first two are
+graded; engagement-only signals create a `ReviewState` that stays `unknown` — a past bug where such
+concepts then matched no candidate branch and disappeared from rotation forever.
+
+### Knowledge Expansion superseded Connection Discovery
+
+`pipeline/knowledge_expansion/` (one concept, expanded from the LLM's own subject expertise) replaced
+`pipeline/connection_discovery/` (pairs of concepts across documents) in the active loop. The
+connection-discovery code and `/connections/*` API still exist and are still tested, but the
+scheduler and Teacher Agent no longer use them. Don't wire them back into the automatic loop.
+
+### Config and adapters
+
+Twelve-factor: every infra/provider choice is an env var in `app/config.py`, resolved through a
+factory in `app/core/<thing>/factory.py`. Swapping providers is never a code change.
+`LLM_PROVIDER` (anthropic/openai/local/mock), `EMBEDDING_PROVIDER`, `OCR_BACKEND`, `STORAGE_BACKEND`,
+`QUEUE_BACKEND` (inline/rq), `CACHE_BACKEND`, `DATABASE_URL` (SQLite local, Postgres cloud).
+
+Factories resolve the provider from settings **on every call**, not at import time — the test guard
+depends on this.
+
+### Tests never reach a real provider
+
+`app/tests/conftest.py` has an autouse fixture that forces `LLM_PROVIDER=mock`, plants unusable API
+keys, and clears the `lru_cache` on `get_settings`/`get_llm_client`/`get_embedding_client`. This
+replaced a per-test patching convention that failed silently in the expensive direction: a new call
+site left old tests green while issuing real billed calls. Keep the guard at the settings layer;
+per-test client overrides are a ceiling on top of it, not a replacement.
+
+The `client` fixture also monkeypatches `SessionLocal`/`get_storage_client` inside `pipeline.ingest`
+and `pipeline.study_space.deletion`, because those run outside a FastAPI request and
+`app.dependency_overrides` doesn't reach them. Any new module that opens its own session on a worker
+thread needs the same treatment.
+
+## Other things to know
+
+- **Single-user MVP, no auth.** `app/core/default_user.py` returns/creates `default@local`. The schema
+  already supports multiple users.
+- **Deletion is split**: `DELETE /study-spaces/{id}` marks + stamps `deleted_at` and returns 202
+  instantly; a background task purges everything in one transaction that rolls back on failure, so a
+  crash leaves the space marked-deleted-and-retryable, never half-gone.
+- **Docs**: `docs/` holds the three canonical design docs (design-doc, knowledge-engine-design,
+  intelligence-layer-design). The ~12 loose root markdown files (`OPUS.md`, `CORRECT.MD`,
+  `IMPROVEMENTS.MD`, `FEATURES.MD`, `STEP2..STEP4*`, `DESIGN.MD`, `WATCH_DESING.MD`) are historical
+  task briefs that code comments cite by name — useful for intent, not current state.
+- **README.md is the changelog of record**, organized by the brief that produced each pass, and each
+  section ends with an explicit "known limitations" list. This project's standard is to state gaps
+  rather than hide them — when you leave something unverified, say so there in the same style.

@@ -1,12 +1,31 @@
-# Anki — Wear OS App (scaffold)
+# Anki — Wear OS App
 
-**Status: unbuilt and unverified.** This sandbox has no Android SDK, no `gradle`, no working
-JDK, and no `adb` — I checked before writing any of this. Every file here is real, intentionally
-correct Kotlin/Compose source (MVVM, Hilt DI, Retrofit, Repository pattern), but none of it has
-been compiled, linted, or run. Treat it as a strong starting point for someone opening this in
-Android Studio, not as verified-working code — the same honesty standard this project has
-applied to Tesseract OCR (Step 3) and Docker Compose (Step 1): implemented, not manually verified
-end-to-end.
+**Status: compiles and packages. Never run.**
+
+This file previously said "unbuilt and unverified", on the basis that the environment had no
+Android SDK, no `gradle` and no JDK. That is no longer true, and the claim has now been tested
+rather than assumed: Android Studio ships a bundled JDK (21), the Android SDK is installed, and
+the Gradle wrapper is in the repo. With those:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+./gradlew :app:assembleDebug
+```
+
+`BUILD SUCCESSFUL` — 41 tasks from a clean build, producing
+`app/build/outputs/apk/debug/app-debug.apk` (~23 MB). So the Kotlin compiles, Hilt's annotation
+processing resolves, and the APK links.
+
+What is still **not** verified, and should not be claimed: the app has never been executed. There
+is no AVD on this machine and no device attached, so nothing here has been rendered on a screen,
+and no runtime behaviour — layout on a real round display, navigation, Hilt graph construction at
+startup, network calls against a live backend — has been observed. Compiling proves the code is
+well-formed, not that the product works.
+
+To close that gap you need a Wear OS AVD (Android Studio → Device Manager → Wear OS profile,
+which downloads a system image), then `./gradlew :app:installDebug`. The backend must be reachable
+at the emulator's host alias — `10.0.2.2:8000`, hardcoded in `di/NetworkModule.kt`.
 
 ## What's here vs. what FINAL_STEP_PRODUCT_EXPERIENCE.md Part 2 asked for
 

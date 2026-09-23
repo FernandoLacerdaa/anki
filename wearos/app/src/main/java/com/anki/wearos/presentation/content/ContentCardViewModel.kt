@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anki.wearos.data.api.dto.NotificationDto
 import com.anki.wearos.data.repository.LearningRepository
+import com.anki.wearos.presentation.components.UserFacingError
+import com.anki.wearos.presentation.components.toUserFacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +21,8 @@ sealed interface ContentUiState {
     /** Every angle this material supports has been shown. An honest end state, not an error —
      * the backend refuses to reword an explanation just to have something to return. */
     data object Exhausted : ContentUiState
-    data class Error(val message: String) : ContentUiState
+    /** Structured, already-humanised copy — never a raw exception message. See UserFacingError. */
+    data class Error(val error: UserFacingError) : ContentUiState
 }
 
 /** The interaction vocabulary — every tap is a network call to /notifications/{id}/interact, the
@@ -51,6 +54,11 @@ class ContentCardViewModel @Inject constructor(
      * Presentation only — it never influences what is taught. */
     val spaceTitle: String = savedStateHandle.get<String>("space").orEmpty()
 
+    /** The space this lesson belongs to, so "Continue" can ask for the next opportunity inside it
+     * without bouncing the student back to the library. Empty when the lesson was opened from a
+     * path that doesn't know its space, in which case Continue is not offered at all. */
+    val studySpaceId: String = savedStateHandle.get<String>("spaceId").orEmpty()
+
     /** Skip replaces the card in place rather than navigating, so the student can press it
      * repeatedly and keep receiving new perspectives on the same material — which is the entire
      * point of the feature. The id therefore has to be mutable state, not the fixed nav argument. */
@@ -63,14 +71,53 @@ class ContentCardViewModel @Inject constructor(
         load(startingNotificationId)
     }
 
-    private fun load(notificationId: String) {
-        _uiState.value = ContentUiState.Loading
+    /** `showSkeleton = false` keeps the lesson currently on screen visible while the next one is
+     * fetched, instead of blanking to a skeleton first.
+     *
+     * That matters for Skip and Continue specifically: the backend serves both from a precomputed
+     * pool in tens of milliseconds, so a skeleton would appear and vanish faster than it could be
+     * read — a flash of nothing, which reads as jank rather than as progress. NEW_DESIGN.MD asks
+     * for exactly this ("avoid unnecessary loading, prefer pre-generated content"). The skeleton
+     * is still used for the first load, where there is genuinely nothing to show yet. */
+    private fun load(notificationId: String, showSkeleton: Boolean = true) {
+        if (showSkeleton) _uiState.value = ContentUiState.Loading
         viewModelScope.launch {
             try {
+                val notification = repository.getNotification(notificationId)
                 currentNotificationId = notificationId
-                _uiState.value = ContentUiState.Ready(repository.getNotification(notificationId))
+                _uiState.value = ContentUiState.Ready(notification)
             } catch (e: Exception) {
-                _uiState.value = ContentUiState.Error("Couldn't load this — ${e.message}")
+                _uiState.value = ContentUiState.Error(e.toUserFacing())
+            }
+        }
+    }
+
+    /** Re-run whatever failed. The error screen's one action (NEW_DESIGN.MD: errors are
+     * actionable), and enough for every retryable case here — a failed load, interact or skip all
+     * leave the lesson id untouched, so reloading it is the correct recovery in all three. */
+    fun retry() {
+        load(currentNotificationId)
+    }
+
+    /** "I'm done with this one — what's next in this space?"
+     *
+     * The explicit Continue step of the primary journey (open → choose → read → skip if desired →
+     * continue). It reuses the same endpoint the library uses to open a space, so there is no new
+     * server-side capability here; the student simply never has to go back to the library and tap
+     * the same space again to keep studying. */
+    fun continueInSpace() {
+        val current = _uiState.value
+        if (current !is ContentUiState.Ready || current.submitting) return
+        if (studySpaceId.isBlank()) return
+        _uiState.value = current.copy(submitting = true)
+
+        viewModelScope.launch {
+            try {
+                val next = repository.nextInSpace(studySpaceId)
+                currentNotificationId = next.id
+                _uiState.value = ContentUiState.Ready(next)
+            } catch (e: Exception) {
+                _uiState.value = ContentUiState.Error(e.toUserFacing())
             }
         }
     }
@@ -85,7 +132,7 @@ class ContentCardViewModel @Inject constructor(
                 val result = repository.interact(currentNotificationId, interaction.apiValue)
                 _uiState.value = ContentUiState.Responded(result.followUpNotificationId)
             } catch (e: Exception) {
-                _uiState.value = ContentUiState.Error("Couldn't send that — ${e.message}")
+                _uiState.value = ContentUiState.Error(e.toUserFacing())
             }
         }
     }
@@ -106,10 +153,10 @@ class ContentCardViewModel @Inject constructor(
                 if (result.exhausted || next == null) {
                     _uiState.value = ContentUiState.Exhausted
                 } else {
-                    load(next)
+                    load(next, showSkeleton = false)
                 }
             } catch (e: Exception) {
-                _uiState.value = ContentUiState.Error("Couldn't skip — ${e.message}")
+                _uiState.value = ContentUiState.Error(e.toUserFacing())
             }
         }
     }

@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.anki.wearos.presentation.theme.AnkiPalette
@@ -127,3 +129,52 @@ fun AccentDot(color: Color = MaterialTheme.colors.primary, size: Dp = 5.dp) {
             .background(color),
     )
 }
+
+/** An error the student can actually act on (NEW_DESIGN.MD: errors must be calm and actionable).
+ *
+ * A message with no way forward is a dead end — the student's only option was to swipe away and
+ * hope. When the failure is one a retry can fix, this offers exactly one button; when it isn't,
+ * it stays a message rather than offering an action that would fail identically. */
+@Composable
+fun ErrorState(error: UserFacingError, onRetry: (() -> Unit)? = null) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(AnkiSpacing.screenCentered),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            error.title,
+            style = MaterialTheme.typography.title3,
+            color = MaterialTheme.colors.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(AnkiSpacing.inner))
+        Text(
+            error.detail,
+            style = MaterialTheme.typography.body2,
+            color = MaterialTheme.colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (onRetry != null && error.retryable) {
+            Spacer(Modifier.height(AnkiSpacing.sectionGap))
+            Chip(
+                label = { Text("Try again") },
+                onClick = onRetry,
+                colors = ChipDefaults.secondaryChipColors(),
+                shape = AnkiShapes.card,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** A teaching strategy's API name as a person would read it: `hidden_assumption` -> "Hidden
+ * assumption". The screen used to shout these in all-caps, which NEW_DESIGN.MD rules out
+ * ("no unnecessary capitalization") and which made a quiet contextual label compete with the
+ * headline it sits above. Sentence case keeps it a label. */
+fun humanizeStrategy(raw: String): String =
+    raw.replace('_', ' ')
+        .trim()
+        .replaceFirstChar { it.uppercase() }

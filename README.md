@@ -516,3 +516,61 @@ removed from the automatic loop, rather than destroying working, tested code and
 - Expansions are generated per concept from its name, summary, and notation, not from the full
   source text of the chunk it came from — so a concept whose summary is thin gives the model less
   to expand from. Feeding the originating chunk text would help and is not wired in yet.
+
+## Wear OS presentation redesign (NEW_DESIGN)
+
+`NEW_DESIGN.MD` asked for a state-of-the-art Wear OS experience: effortless, elegant, fast,
+intuitive — with an explicit instruction not to touch the backend, and not to rewrite working
+components merely because they aren't aesthetically perfect.
+
+Most of the brief was already satisfied by the DESIGN/WATCH_DESING passes: the design-token system
+(`presentation/theme/`), the library-as-home with compact cards, skeletons instead of spinners,
+pressed-state feedback by colour rather than animation, purposeful empty states, long-press →
+confirm deletion, and an action set already pared back (Too Easy / Too Difficult / Save For Later
+were removed long before this pass). Those were verified and left alone. What follows is only what
+was genuinely missing or wrong.
+
+**The app now compiles.** The claim that this module was unbuildable turned out to be false — see
+`wearos/README.md`. Every change below was verified with a clean `:app:assembleDebug`.
+
+- **Errors no longer leak the backend at the student.** The watch rendered `e.message` directly,
+  producing "Couldn't load this — Failed to connect to /10.0.2.2:8000" on a wrist. `UserFacingError`
+  maps every failure to calm, non-technical copy plus whether a retry can help, and error screens
+  now carry a "Try again" action instead of being dead ends. NEW_DESIGN.MD is explicit that raw API
+  failures must never be exposed.
+- **A tap that failed used to do nothing at all.** `LibraryViewModel.openSpace` swallowed its
+  exception, so tapping a space with the backend unreachable just un-dimmed the card. Silence is not
+  an acceptable response to a tap; the failure is now reported inline, without blanking the library.
+- **Navigation happened during composition.** `ContentCardScreen` called `onDone()` straight out of
+  its `when`, so navigation ran as a composition side effect and re-ran on recomposition. Moved into
+  a `LaunchedEffect` — this is the reliability the brief's repeated
+  Library → Space → Library → Space test demands.
+- **One primary action instead of three.** Every action was an identical purple chip, which is the
+  same as having no hierarchy at all. "Another way" now carries the accent alone; the rest are
+  secondary.
+- **Continue.** The primary journey ends "…skip if desired → continue", but continuing meant going
+  back to the library and tapping the same space again. The lesson screen now carries its
+  `study_space_id` and reuses the existing `POST /study-spaces/{id}/next` — no API change.
+- **Skip no longer flashes a skeleton.** It blanked to a loading state before content served from
+  the precomputed pool in tens of milliseconds — a flash of nothing, read as jank. The outgoing
+  lesson now stays until the next arrives and crossfades (160ms in / 110ms out), keyed on lesson
+  identity so tapping a chip can't restart the animation.
+- **Strategy labels stopped shouting.** `HIDDEN_ASSUMPTION` → "Hidden assumption"; the brief rules
+  out unnecessary capitalization, and an all-caps label competed with the headline it introduces.
+- Semantic labels added to the header, strategy and equation blocks for screen readers.
+
+**Known limitations, stated rather than hidden:**
+- **Nothing has been run.** Compiling and packaging is not the same as working. No AVD exists on
+  this machine and no device is attached, so no screen has ever been rendered — layout on a round
+  display, the crossfade's real feel, Hilt's startup graph and live network behaviour are all
+  unobserved. Every visual claim here is a claim about the source, not about a running app.
+- **`ProgressScreen` and `SettingsScreen` are unreachable.** Both are registered as routes in
+  `AnkiNavHost`, but nothing navigates to either — no screen offers a path to them. They are dead
+  UI today. Left in place rather than deleted or wired up: the brief says to avoid inventing
+  navigation and adding concepts, so which of the two (if either) deserves an entry point is a
+  product decision, not a cleanup.
+- The backend base URL is still hardcoded in `di/NetworkModule.kt` (`10.0.2.2:8000`).
+- No screenshot, no Compose UI test, and no recomposition measurement — the brief's performance
+  section asks for reasoning about bottlenecks, and the reasoning here (no shadows, no shimmer, no
+  image loading, lazy lists with stable keys, animation keyed to content identity) is exactly that:
+  reasoning, not measurement.
