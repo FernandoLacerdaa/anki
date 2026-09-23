@@ -5,6 +5,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.llm.base import GenerationRequest
 from app.db.base import Base
 from app.db.models import Concept, NotificationQueueItem, User
+from app.tests.conftest import make_study_space
 from app.scheduling.scheduler_worker import MAX_QUEUED_NOTIFICATIONS, _run_notification_tick
 
 
@@ -42,7 +43,8 @@ def test_tick_generates_a_notification_when_a_concept_exists(engine_and_session)
     user = User(email="default@local", display_name="Default User")
     db.add(user)
     db.commit()
-    db.add(Concept(user_id=user.id, name="Gradient Descent", status="active"))
+    space = make_study_space(db, user.id, title="Optimization")
+    db.add(Concept(user_id=user.id, document_id=space.id, name="Gradient Descent", status="active"))
     db.commit()
     db.close()
 
@@ -71,7 +73,8 @@ def test_tick_skips_once_queue_is_full(engine_and_session):
     user = User(email="default@local", display_name="Default User")
     db.add(user)
     db.commit()
-    db.add(Concept(user_id=user.id, name="Gradient Descent", status="active"))
+    space = make_study_space(db, user.id, title="Optimization")
+    db.add(Concept(user_id=user.id, document_id=space.id, name="Gradient Descent", status="active"))
     db.commit()
     db.close()
 

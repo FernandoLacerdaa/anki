@@ -1,6 +1,7 @@
 """The /expansions API (FEATURES.md Knowledge Expansion Engine)."""
 
 from app.core.llm.base import GenerationRequest
+from app.tests.conftest import make_study_space
 from app.db.models import Concept, User
 
 
@@ -34,17 +35,26 @@ class FakeExpansionLLM:
 
 
 def _seed_concept(client, name="OLS Estimator"):
+    """Returns (concept_id, study_space_id) — expansion is per-space, so the concept needs one."""
     db = client.SessionLocal()
     try:
         user = User(email="default@local", display_name="Default User")
         db.add(user)
         db.commit()
         db.refresh(user)
-        concept = Concept(user_id=user.id, name=name, summary="s", node_type="formula", latex=r"\hat\theta")
+        space = make_study_space(db, user.id, title="Regression")
+        concept = Concept(
+            user_id=user.id,
+            document_id=space.id,
+            name=name,
+            summary="s",
+            node_type="formula",
+            latex=r"\hat\theta",
+        )
         db.add(concept)
         db.commit()
         db.refresh(concept)
-        return concept.id
+        return concept.id, space.id
     finally:
         db.close()
 
@@ -55,15 +65,15 @@ def _patch(monkeypatch, fake):
 
 def test_run_generates_and_lists_expansions(client, monkeypatch):
     _patch(monkeypatch, FakeExpansionLLM())
-    _seed_concept(client)
+    _concept_id, space_id = _seed_concept(client)
 
-    run = client.post("/api/v1/expansions/run")
+    run = client.post(f"/api/v1/expansions/run?study_space_id={space_id}")
     assert run.status_code == 201
     body = run.json()
     assert len(body["opportunities"]) == 2
     assert body["metrics"]["expansions_created"] == 2
 
-    pending = client.get("/api/v1/expansions/pending")
+    pending = client.get(f"/api/v1/expansions/pending?study_space_id={space_id}")
     assert pending.status_code == 200
     assert len(pending.json()) == 2
     # ordered by educational value, highest first
@@ -72,7 +82,7 @@ def test_run_generates_and_lists_expansions(client, monkeypatch):
 
 def test_expand_one_concept_on_demand(client, monkeypatch):
     _patch(monkeypatch, FakeExpansionLLM())
-    concept_id = _seed_concept(client)
+    concept_id, space_id = _seed_concept(client)
 
     response = client.post(f"/api/v1/expansions/concepts/{concept_id}")
     assert response.status_code == 201
@@ -88,15 +98,15 @@ def test_expand_unknown_concept_returns_404(client):
 
 def test_reject_expansion_removes_it_from_pending(client, monkeypatch):
     _patch(monkeypatch, FakeExpansionLLM())
-    _seed_concept(client)
-    client.post("/api/v1/expansions/run")
+    _concept_id, space_id = _seed_concept(client)
+    client.post(f"/api/v1/expansions/run?study_space_id={space_id}")
 
-    first = client.get("/api/v1/expansions/pending").json()[0]
+    first = client.get(f"/api/v1/expansions/pending?study_space_id={space_id}").json()[0]
     rejected = client.post(f"/api/v1/expansions/{first['id']}/reject")
     assert rejected.status_code == 200
     assert rejected.json()["status"] == "rejected"
 
-    remaining = [e["id"] for e in client.get("/api/v1/expansions/pending").json()]
+    remaining = [e["id"] for e in client.get(f"/api/v1/expansions/pending?study_space_id={space_id}").json()]
     assert first["id"] not in remaining
 
 

@@ -23,7 +23,7 @@ def _touch_last_studied(db: Session, study_space_id: str | None) -> None:
 
 
 async def serve_next_notification(
-    db: Session, user_id: str, study_space_id: str | None = None, task_queue=None
+    db: Session, user_id: str, study_space_id: str, task_queue=None
 ) -> NotificationQueueItem | None:
     """The watch's "teach me next" — precompute-first, NO synchronous LLM call in the common case
     (IMPROVEMENTS.md: the watch must never feel like it's waiting for AI).
@@ -39,7 +39,7 @@ async def serve_next_notification(
     took the 3s live path forever. The student never waits for the refill — it is scheduled after
     their content is already on the way back.
     """
-    ranked = rank_candidates(db, user_id, study_space_id=study_space_id)
+    ranked = rank_candidates(db, user_id, study_space_id)
     if not ranked:
         logger.info("notification.no_candidate", study_space_id=study_space_id)
         return None
@@ -107,15 +107,19 @@ async def serve_next_notification(
 
 
 async def generate_notification(
-    db: Session, user_id: str, study_space_id: str | None = None
+    db: Session, user_id: str, study_space_id: str
 ) -> NotificationQueueItem | None:
     """The live-generation path: orchestrator decision -> Teacher Agent generation -> queued
     notification, with a structured "why now/why this/why for this student" reason (Part 4).
 
     This is now the FALLBACK for `serve_next_notification` (used when the precomputed pool is
     empty) and the path the background worker uses to keep the pool warm — deliberately kept off
-    the interactive watch path where it can, since it makes a synchronous LLM call."""
-    decision = select_next(db, user_id, study_space_id=study_space_id)
+    the interactive watch path where it can, since it makes a synchronous LLM call.
+
+    `study_space_id` is required (NEW_STRUCTURE.MD §5). It was optional, and omitting it produced a
+    lesson chosen from every subject the student had ever uploaded — a Probability session could
+    open with an Economics concept. Teaching always happens inside one Study Space."""
+    decision = select_next(db, user_id, study_space_id)
     if decision is None:
         logger.info("notification.no_candidate")
         return None

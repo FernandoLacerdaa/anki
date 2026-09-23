@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
@@ -56,15 +56,18 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
 
 @router.post("/generate", response_model=NotificationResponse, status_code=201)
 async def generate(
-    study_space_id: str | None = None,
+    study_space_id: str = Query(..., description="The Study Space to teach from. Required — teaching is never cross-subject."),
     db: Session = Depends(get_db),
     task_queue: TaskQueue = Depends(get_task_queue),
 ) -> NotificationResponse:
     """"Teach me next." Precompute-first (IMPROVEMENTS.md): serves a pre-generated teaching
     opportunity from the pool without a synchronous LLM call in the common case, falling back to
     live generation only when the pool is empty — and scheduling a background top-up so that
-    fallback doesn't become permanent. Pass `study_space_id` to scope to one space (the watch does,
-    via `/study-spaces/{id}/next`); omit it for a global pick."""
+    fallback doesn't become permanent.
+
+    `study_space_id` is required (NEW_STRUCTURE.MD §15): this endpoint used to accept no space and
+    pick across every subject the student had uploaded. `/study-spaces/{id}/next` is the route the
+    watch actually uses; this one remains for direct API use."""
     user = get_or_create_default_user(db)
     notification = await serve_next_notification(db, user.id, study_space_id=study_space_id, task_queue=task_queue)
     if notification is None:

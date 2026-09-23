@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
@@ -29,13 +29,19 @@ def _to_response(db: Session, opportunity: ExpansionOpportunity) -> ExpansionOpp
 
 
 @router.post("/run", response_model=ExpansionRunResponse, status_code=201)
-async def run(db: Session = Depends(get_db)) -> ExpansionRunResponse:
-    """Runs a Knowledge Expansion pass (FEATURES.md): for the student's most central concepts that
-    still have unexplored angles, asks an expert LLM what surrounding knowledge a great professor
-    would add beyond the notes. Produces *opportunities*, never lessons — the Teacher Agent turns
-    these into content when it teaches the concept."""
+async def run(
+    study_space_id: str = Query(..., description="The Study Space to deepen. Required — expansion never crosses subjects."),
+    db: Session = Depends(get_db),
+) -> ExpansionRunResponse:
+    """Runs a Knowledge Expansion pass (FEATURES.md) over ONE Study Space: for that space's most
+    central concepts that still have unexplored angles, asks an expert LLM what surrounding
+    knowledge a great professor would add beyond the notes. Produces *opportunities*, never
+    lessons — the Teacher Agent turns these into content when it teaches the concept.
+
+    The space is required (NEW_STRUCTURE.MD §15). This pass used to run over every concept the
+    student owned, so one subject's upload could consume the whole budget deepening another."""
     user = get_or_create_default_user(db)
-    created, metrics = await run_knowledge_expansion(db, user.id)
+    created, metrics = await run_knowledge_expansion(db, user.id, study_space_id)
     return ExpansionRunResponse(opportunities=[_to_response(db, o) for o in created], metrics=metrics)
 
 
@@ -53,10 +59,19 @@ async def expand_one(concept_id: str, db: Session = Depends(get_db)) -> list[Exp
 
 
 @router.get("/pending", response_model=list[ExpansionOpportunityResponse])
-async def list_pending(db: Session = Depends(get_db)) -> list[ExpansionOpportunityResponse]:
+async def list_pending(
+    study_space_id: str = Query(..., description="Only this Study Space's pending expansions."),
+    db: Session = Depends(get_db),
+) -> list[ExpansionOpportunityResponse]:
+    """Pending expansions for ONE Study Space.
+
+    Required rather than optional: an unscoped listing is a cross-subject queue, which is the shape
+    NEW_STRUCTURE.MD removes (§15 — a scoped request must never return another space's data).
+    Expansions hang off concepts, so the scope is applied by joining through Concept."""
     opportunities = (
         db.query(ExpansionOpportunity)
-        .filter(ExpansionOpportunity.status == "pending")
+        .join(Concept, ExpansionOpportunity.concept_id == Concept.id)
+        .filter(ExpansionOpportunity.status == "pending", Concept.document_id == study_space_id)
         .order_by(ExpansionOpportunity.educational_value.desc())
         .all()
     )

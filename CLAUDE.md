@@ -22,9 +22,18 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 ./gradlew :app:assembleDebug          # verified: BUILD SUCCESSFUL, produces a debug APK
 ```
 
-Use it — a Wear OS change that hasn't been compiled isn't finished. There is no AVD and no attached
-device, though, so nothing has been rendered or executed: don't claim runtime behaviour works.
-`android/` remains uncompiled.
+`android/` builds the same way (its Gradle wrapper was missing and has been added):
+
+```bash
+cd android
+./gradlew :app:assembleDebug                                 # same JAVA_HOME / ANDROID_HOME
+./gradlew :app:assembleDebug -PankiBaseUrl=http://<lan-ip>:8000/
+```
+
+Use them — a client change that hasn't been compiled isn't finished, and the first real compile of
+`android/` found a bug that had been sitting in the source since it was written. There is no AVD and
+no attached device, though, so nothing has been rendered or executed: don't claim runtime behaviour
+works for either app.
 
 ## Commands
 
@@ -67,10 +76,25 @@ Two rules inside scoring: **no hidden weights** (every factor appears in `Scorin
 surfaces in `ScoreBreakdown.components`/`.contributions`), and **stable ordering** (ties break on
 `(concept_id, content_type)` so identical inputs always rank identically).
 
-### Study Spaces are the scope key
+### Study Space is THE learning boundary
 
 A "Study Space" is a `Document` row (kept to avoid churning every API and test). Its `id` is passed
-around as `study_space_id` and scopes almost everything:
+around as `study_space_id`, and `Concept.document_id` is the scope key everything else inherits —
+reviews, expansions and content items all scope through their concept.
+
+**The scope is mandatory, not optional.** `generate_candidates`, `rank_candidates`, `select_next`,
+`run_knowledge_expansion`, `serve_next_notification` and `generate_notification` all take
+`study_space_id` as a required positional argument. It used to default to `None`, meaning "every
+concept this user owns", so any caller that forgot it silently got a cross-subject decision. If you
+find yourself adding `study_space_id: str | None = None` to a learning-path function, that is the
+bug. `app/tests/test_study_space_isolation.py` asserts the boundary holds; keep it passing.
+
+Scoping also covers the API and the background jobs: every teaching endpoint requires a space
+(`POST /notifications/generate`, `POST /expansions/run`, `GET /expansions/pending`), the learning
+path lives at `GET /study-spaces/{id}/learning-path` and `…/next-decision`, and the scheduler
+iterates spaces one at a time rather than running account-wide.
+
+Its `id` scopes:
 
 - Concept dedup never merges across spaces (`ConceptResolver(study_space_id=...)`) — the same term
   in two spaces stays two nodes. This is what makes deletion safe: a concept belongs to exactly one
@@ -110,12 +134,16 @@ answer that just succeeded.
 graded; engagement-only signals create a `ReviewState` that stays `unknown` — a past bug where such
 concepts then matched no candidate branch and disappeared from rotation forever.
 
-### Knowledge Expansion superseded Connection Discovery
+### There is no cross-document knowledge graph (NEW_STRUCTURE)
 
-`pipeline/knowledge_expansion/` (one concept, expanded from the LLM's own subject expertise) replaced
-`pipeline/connection_discovery/` (pairs of concepts across documents) in the active loop. The
-connection-discovery code and `/connections/*` API still exist and are still tested, but the
-scheduler and Teacher Agent no longer use them. Don't wire them back into the automatic loop.
+Connection discovery is **deleted** — the package, the `/connections/*` API, the
+`connection_opportunities` table and its tests are gone, and migration `e5a8c3d7b201` drops the
+table. Do not reintroduce cross-document concept matching, similarity-based connection discovery,
+or any global connection queue. Two concepts in different Study Spaces are two unrelated subjects.
+
+`pipeline/knowledge_expansion/` is what deepens learning instead: it takes ONE concept from the
+current space and asks the LLM for surrounding expertise. Going beyond the source material is
+still wanted; reaching into another upload is not.
 
 ### Config and adapters
 

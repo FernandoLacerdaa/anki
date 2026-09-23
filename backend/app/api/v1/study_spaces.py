@@ -10,6 +10,9 @@ from app.core.queue.base import TaskQueue
 from app.db.models import Concept, Document, ReviewState
 from app.dependencies import get_db, get_task_queue
 from app.pipeline.notification.engine import serve_next_notification
+from app.pipeline.orchestrator.orchestrator import OrchestratorDecision, rank_candidates, select_next
+from app.pipeline.orchestrator.scoring import ScoreBreakdown
+from app.pipeline.student_model.knowledge_state import UNDERSTOOD_PLUS_STATES
 from app.pipeline.study_space.deletion import mark_deleted, purge_study_space
 from app.schemas.notification import NotificationResponse
 from app.schemas.study_space import DeleteAccepted, StudySpaceCard, StudySpaceDetail
@@ -82,9 +85,35 @@ async def list_study_spaces(db: Session = Depends(get_db)) -> list[StudySpaceCar
 
 @router.get("/{study_space_id}", response_model=StudySpaceDetail)
 async def get_study_space(study_space_id: str, db: Session = Depends(get_db)) -> StudySpaceDetail:
+    """This Study Space's home (NEW_STRUCTURE.MD §21): where the student is in THIS subject, and
+    what it would teach next. Every number here is derived from this space's own concepts."""
     document = db.get(Document, study_space_id)
     if document is None or document.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Study space not found")
+
+    user = get_or_create_default_user(db)
+
+    # Both aggregates come from one pass over this space's review states — a space overview must
+    # not cost a query per concept, and must never touch another space's rows (§19).
+    states = (
+        db.query(ReviewState)
+        .join(Concept, ReviewState.concept_id == Concept.id)
+        .filter(
+            ReviewState.user_id == user.id,
+            Concept.document_id == study_space_id,
+            Concept.status == "active",
+        )
+        .all()
+    )
+    mastery_total = sum(state.mastery for state in states)
+    progress = mastery_total / document.concept_count if document.concept_count else 0.0
+    concepts_mastered = sum(1 for state in states if state.knowledge_state in UNDERSTOOD_PLUS_STATES)
+
+    # "Next" is the orchestrator's own answer, not a second heuristic — the overview and the lesson
+    # the student gets when they tap must be the same decision.
+    decision = select_next(db, user.id, study_space_id)
+    next_concept = decision.score.candidate.concept_name if decision is not None else None
+
     return StudySpaceDetail(
         id=document.id,
         filename=document.filename,
@@ -97,6 +126,9 @@ async def get_study_space(study_space_id: str, db: Session = Depends(get_db)) ->
         status=document.status,
         uploaded_at=document.uploaded_at,
         last_studied_at=document.last_studied_at,
+        progress=min(progress, 1.0),
+        concepts_mastered=concepts_mastered,
+        next_concept=next_concept,
     )
 
 
@@ -127,6 +159,46 @@ async def next_teaching(
     from app.api.v1.notifications import _to_response
 
     return _to_response(db, notification)
+
+
+@router.get("/{study_space_id}/learning-path", response_model=list[ScoreBreakdown])
+async def get_learning_path(study_space_id: str, db: Session = Depends(get_db)) -> list[ScoreBreakdown]:
+    """This subject's learning path: every eligible next step in THIS Study Space, ranked, each
+    with its full per-component score breakdown.
+
+    This replaces the old global `GET /learning/candidates`, which ranked across every concept the
+    student owned and so answered "what should I learn next, anywhere?" — a question
+    NEW_STRUCTURE.MD says the product should not ask. The path is a property of a subject, not of
+    an account: what to learn next in Probability has nothing to do with a Linear Algebra upload.
+
+    Deterministic and LLM-free, like the orchestrator it reads from — this is transparency over the
+    decision, not a second decision."""
+    document = db.get(Document, study_space_id)
+    if document is None or document.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Study space not found")
+
+    user = get_or_create_default_user(db)
+    return rank_candidates(db, user.id, study_space_id)
+
+
+@router.get("/{study_space_id}/next-decision", response_model=OrchestratorDecision)
+async def get_next_decision(study_space_id: str, db: Session = Depends(get_db)) -> OrchestratorDecision:
+    """What this space would teach next, and why — the winning candidate plus its structured
+    explanation, with nothing generated.
+
+    The counterpart to `POST /{id}/next`: that one returns a lesson, this one returns only the
+    decision. Replaces the old global `GET /learning/next`. The standalone `/learning/explanation`
+    route is gone rather than re-scoped: every breakdown returned by `/learning-path` already
+    carries the same components, so it was a third way to read one decision (§26)."""
+    document = db.get(Document, study_space_id)
+    if document is None or document.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Study space not found")
+
+    user = get_or_create_default_user(db)
+    decision = select_next(db, user.id, study_space_id)
+    if decision is None:
+        raise HTTPException(status_code=404, detail="Nothing to teach in this space right now")
+    return decision
 
 
 @router.delete("/{study_space_id}", response_model=DeleteAccepted, status_code=202)

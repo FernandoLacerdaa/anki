@@ -119,3 +119,29 @@ def client(tmp_path, monkeypatch):
         yield test_client
 
     app.dependency_overrides.clear()
+
+
+def make_study_space(db, user_id: str, title: str = "Test Space", **overrides):
+    """Create a Study Space (a Document row) to hang concepts off.
+
+    Since NEW_STRUCTURE.MD made the Study Space the learning boundary, a concept that belongs to no
+    space is invisible to the orchestrator by construction — `generate_candidates` requires a space
+    and filters on `Concept.document_id`. Tests therefore have to build a space explicitly, which
+    is the point: the same requirement that stops production code from reasoning across subjects
+    stops a test from accidentally asserting on an unscoped concept.
+    """
+    from app.db.models import Document
+
+    document = Document(
+        user_id=user_id,
+        filename=overrides.pop("filename", f"{title.lower().replace(' ', '_')}.pdf"),
+        storage_key=overrides.pop("storage_key", f"documents/{user_id}/{title}.pdf"),
+        content_type="application/pdf",
+        status=overrides.pop("status", "processed"),
+        title=title,
+        **overrides,
+    )
+    db.add(document)
+    db.commit()
+    db.refresh(document)
+    return document

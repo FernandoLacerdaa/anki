@@ -180,19 +180,34 @@ def persist_expansions(
 async def run_knowledge_expansion(
     db: Session,
     user_id: str,
+    study_space_id: str,
     concepts_per_run: int = DEFAULT_CONCEPTS_PER_RUN,
     expansions_per_concept: int = DEFAULT_EXPANSIONS_PER_CONCEPT,
 ) -> tuple[list[ExpansionOpportunity], dict[str, int]]:
-    """One expansion pass: pick the most central concepts that still have unexplored angles and
-    expand them. Returns the newly created opportunities and per-stage metrics.
+    """One expansion pass over ONE Study Space: pick its most central concepts that still have
+    unexplored angles and expand them. Returns the newly created opportunities and per-stage
+    metrics.
 
-    Concept selection is deterministic (highest graph degree first — what the student's material is
+    `study_space_id` is required, not optional. This pass used to select from every concept the
+    user owned, which meant a Probability upload could spend its expansion budget deepening Linear
+    Algebra — the exact cross-subject bleed NEW_STRUCTURE.MD removes. A Study Space is a coherent
+    learning world; enrichment for one must never be drawn from another.
+
+    Concept selection is deterministic (highest graph degree first — what this space's material is
     most about), and prefers concepts with the fewest existing expansions so coverage spreads
     rather than piling every angle onto one concept."""
     metrics: dict[str, int] = {}
 
-    with timed_stage("expansion_concept_selection", user_id=user_id) as log:
-        concepts = db.query(Concept).filter(Concept.user_id == user_id, Concept.status == "active").all()
+    with timed_stage("expansion_concept_selection", user_id=user_id, study_space_id=study_space_id) as log:
+        concepts = (
+            db.query(Concept)
+            .filter(
+                Concept.user_id == user_id,
+                Concept.document_id == study_space_id,
+                Concept.status == "active",
+            )
+            .all()
+        )
         if not concepts:
             log.info("metric", concepts_available=0)
             return [], {"concepts_available": 0, "concepts_expanded": 0, "expansions_created": 0}
@@ -210,7 +225,7 @@ async def run_knowledge_expansion(
         log.info("metric", **metrics)
 
     created: list[ExpansionOpportunity] = []
-    with timed_stage("expansion_generation", user_id=user_id) as log:
+    with timed_stage("expansion_generation", user_id=user_id, study_space_id=study_space_id) as log:
         # One proposal call per concept, and the concepts are independent — so ask for all of
         # them at once (bounded) instead of paying for each round-trip in series. Persisting
         # stays sequential; see persist_expansions.

@@ -47,15 +47,45 @@ def _run_notification_tick() -> None:
             logger.info("scheduler.notification_tick_skipped", reason="queue_full", queued_count=queued_count)
             return
 
-        notification = asyncio.run(generate_notification(db, user.id))
+        # One Study Space per tick, least-recently-studied first (NEW_STRUCTURE.MD §18).
+        #
+        # This used to call the orchestrator with no space at all, so the queued notification was
+        # chosen across every subject the student had uploaded — the cross-subject mixing this
+        # architecture removes. Generating for *every* space each tick would instead flood the
+        # queue, so the tick rotates: the space the student has neglected longest gets this tick's
+        # notification, and the rotation covers them all over successive ticks.
+        spaces = _active_study_spaces(db, user.id)
+        if not spaces:
+            logger.info("scheduler.notification_tick_no_spaces")
+            return
+        target = min(spaces, key=lambda s: (s.last_studied_at is not None, s.last_studied_at or s.uploaded_at))
+
+        notification = asyncio.run(generate_notification(db, user.id, target.id))
         if notification is None:
-            logger.info("scheduler.notification_tick_no_candidate")
+            logger.info("scheduler.notification_tick_no_candidate", study_space_id=target.id)
         else:
-            logger.info("scheduler.notification_tick_generated", notification_id=notification.id)
+            logger.info(
+                "scheduler.notification_tick_generated",
+                notification_id=notification.id,
+                study_space_id=target.id,
+            )
     except Exception as exc:  # noqa: BLE001 - a failed tick must never kill the scheduler process
         logger.error("scheduler.notification_tick_failed", error=str(exc))
     finally:
         db.close()
+
+
+def _active_study_spaces(db, user_id: str) -> list[Document]:
+    """Every Study Space a background job is allowed to act on: processed and not deleted.
+
+    Background work is per-space by construction (NEW_STRUCTURE.MD §18) — a job that doesn't know
+    which space it belongs to is a job that can mix subjects. Every tick below iterates this."""
+    return (
+        db.query(Document)
+        .filter(Document.user_id == user_id, Document.deleted_at.is_(None), Document.status == "processed")
+        .order_by(Document.uploaded_at.asc(), Document.id.asc())  # stable, so ticks are reproducible
+        .all()
+    )
 
 
 def _run_pool_warm_tick() -> None:
@@ -67,11 +97,7 @@ def _run_pool_warm_tick() -> None:
     db = SessionLocal()
     try:
         user = get_or_create_default_user(db)
-        spaces = (
-            db.query(Document)
-            .filter(Document.user_id == user.id, Document.deleted_at.is_(None), Document.status == "processed")
-            .all()
-        )
+        spaces = _active_study_spaces(db, user.id)
         settings = get_settings()
         warmed = 0
         for space in spaces:
@@ -86,11 +112,23 @@ def _run_pool_warm_tick() -> None:
 
 
 def _run_knowledge_expansion_tick() -> None:
+    """Deepen each Study Space separately (NEW_STRUCTURE.MD).
+
+    This ran once per user over the whole concept pool, so whichever space happened to hold the
+    highest-degree concepts absorbed every pass and the others were never enriched at all — and a
+    space's expansions could be chosen against another subject's graph. One pass per space is both
+    the isolation fix and the fairness fix: every space gets its own budget."""
     db = SessionLocal()
     try:
         user = get_or_create_default_user(db)
-        _created, metrics = asyncio.run(run_knowledge_expansion(db, user.id))
-        logger.info("scheduler.knowledge_expansion_tick", **metrics)
+        for space in _active_study_spaces(db, user.id):
+            try:
+                _created, metrics = asyncio.run(run_knowledge_expansion(db, user.id, space.id))
+                logger.info("scheduler.knowledge_expansion_tick", study_space_id=space.id, **metrics)
+            except Exception as exc:  # noqa: BLE001 - one space failing must not skip the rest
+                logger.error(
+                    "scheduler.knowledge_expansion_space_failed", study_space_id=space.id, error=str(exc)
+                )
     except Exception as exc:  # noqa: BLE001 - same rationale as above
         logger.error("scheduler.knowledge_expansion_tick_failed", error=str(exc))
     finally:

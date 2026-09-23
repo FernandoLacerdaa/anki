@@ -85,9 +85,9 @@ def _add_opportunity(client, document_id, concept_id, strategy):
 def test_skip_returns_a_different_strategy(client, monkeypatch):
     fake = FakeTeacherLLM()
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: fake)
-    _seed(client)
+    _user_id, document_id, _concept_id = _seed(client)
 
-    first = client.post("/api/v1/notifications/generate").json()
+    first = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     assert first["strategy"] is not None
 
     response = client.post(f"/api/v1/notifications/{first['id']}/skip")
@@ -107,7 +107,7 @@ def test_skip_serves_the_pregenerated_pool_without_an_llm_call(client, monkeypat
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: fake)
     _, document_id, concept_id = _seed(client)
 
-    first = client.post("/api/v1/notifications/generate").json()
+    first = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     calls_after_generate = fake.calls
 
     _add_opportunity(client, document_id, concept_id, strategy="historical_motivation")
@@ -120,9 +120,9 @@ def test_skip_serves_the_pregenerated_pool_without_an_llm_call(client, monkeypat
 
 def test_skipped_notification_leaves_the_queue_and_the_follow_up_enters_it(client, monkeypatch):
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
-    _seed(client)
+    _user_id, document_id, _concept_id = _seed(client)
 
-    first = client.post("/api/v1/notifications/generate").json()
+    first = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     body = client.post(f"/api/v1/notifications/{first['id']}/skip").json()
 
     queued = client.get("/api/v1/notifications/queued").json()
@@ -135,9 +135,9 @@ def test_skipped_notification_leaves_the_queue_and_the_follow_up_enters_it(clien
 def test_repeated_skips_never_repeat_a_strategy(client, monkeypatch):
     # OPUS.md's core sequence: each Skip must expose a different way of thinking.
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
-    _seed(client)
+    _user_id, document_id, _concept_id = _seed(client)
 
-    notification = client.post("/api/v1/notifications/generate").json()
+    notification = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     seen = [notification["strategy"]]
 
     for _ in range(4):
@@ -156,9 +156,9 @@ def test_skip_reports_exhaustion_honestly_rather_than_repeating_itself(client, m
     # A bare prose concept supports only a handful of coherent angles. Once they are spent, the
     # honest answer is "nothing further", not a reworded duplicate.
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
-    _seed(client, node_type="concept", latex=None)
+    _user_id, document_id, _concept_id = _seed(client, node_type="concept", latex=None)
 
-    notification = client.post("/api/v1/notifications/generate").json()
+    notification = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
 
     exhausted = False
     for _ in range(25):
@@ -180,9 +180,9 @@ def test_skip_records_an_engagement_signal_not_a_grade(client, monkeypatch):
     # Skipping says nothing about whether the student knows the concept — only that this angle
     # wasn't what they wanted. It must not be graded as a failure to recall.
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
-    _seed(client)
+    _user_id, document_id, _concept_id = _seed(client)
 
-    first = client.post("/api/v1/notifications/generate").json()
+    first = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     client.post(f"/api/v1/notifications/{first['id']}/skip")
 
     state = client.get(f"/api/v1/reviews/state/{first['concept_id']}")
@@ -195,9 +195,9 @@ def test_blocks_carry_rendered_math_through_to_the_client(client, monkeypatch):
     # The notation must reach the watch already rendered to Unicode (CORRECT.md Task 2), not as
     # raw LaTeX the watch would show as unreadable control sequences.
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
-    _seed(client)
+    _user_id, document_id, _concept_id = _seed(client)
 
-    body = client.post("/api/v1/notifications/generate").json()
+    body = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     formula_blocks = [block for block in body["blocks"] if block["block_type"] == "formula"]
 
     assert formula_blocks
@@ -208,9 +208,9 @@ def test_blocks_carry_rendered_math_through_to_the_client(client, monkeypatch):
 
 def test_notification_queue_status_vocabulary_includes_skipped(client, monkeypatch):
     monkeypatch.setattr("app.pipeline.generation.adaptive_teacher.get_llm_client", lambda: FakeTeacherLLM())
-    _seed(client)
+    _user_id, document_id, _concept_id = _seed(client)
 
-    first = client.post("/api/v1/notifications/generate").json()
+    first = client.post(f"/api/v1/notifications/generate?study_space_id={document_id}").json()
     client.post(f"/api/v1/notifications/{first['id']}/skip")
 
     db = client.SessionLocal()

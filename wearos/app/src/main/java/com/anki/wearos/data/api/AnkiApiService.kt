@@ -1,6 +1,5 @@
 package com.anki.wearos.data.api
 
-import com.anki.wearos.data.api.dto.DashboardSummaryDto
 import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
@@ -12,15 +11,15 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
 
-/** Every method here maps 1:1 onto an existing backend endpoint (Steps 1-4 + FINAL_STEP Parts
- * 4-6) — the watch adds no new server-side capability, it only calls what already exists. */
+/** Every method here maps 1:1 onto an existing backend endpoint — the watch adds no server-side
+ * capability, it only calls what already exists.
+ *
+ * Every teaching call is addressed to ONE Study Space (NEW_STRUCTURE.MD §20). The account-wide
+ * entry points are gone rather than unused: `POST /notifications/generate` (teach me anything from
+ * anywhere), `GET /notifications/queued` (a global feed) and `GET /dashboard/summary` (aggregate
+ * stats across every subject) all described a product where uploads share one knowledge base. The
+ * watch now enters a subject and stays inside it. */
 interface AnkiApiService {
-
-    @POST("api/v1/notifications/generate")
-    suspend fun generateNotification(): NotificationDto
-
-    @GET("api/v1/notifications/queued")
-    suspend fun getQueuedNotifications(): List<NotificationDto>
 
     @GET("api/v1/notifications/{id}")
     suspend fun getNotification(@Path("id") id: String): NotificationDto
@@ -32,9 +31,6 @@ interface AnkiApiService {
      * explanation uses a different teaching strategy; the watch just asks. */
     @POST("api/v1/notifications/{id}/skip")
     suspend fun skip(@Path("id") id: String): SkipResponseDto
-
-    @GET("api/v1/dashboard/summary")
-    suspend fun getDashboardSummary(): DashboardSummaryDto
 
     // --- Study Spaces (IMPROVEMENTS.md) ---
 

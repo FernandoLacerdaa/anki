@@ -1,5 +1,6 @@
 package com.anki.companion.di
 
+import com.anki.companion.BuildConfig
 import com.anki.companion.data.api.AnkiApiService
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -11,16 +12,18 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
-    // Android emulator's alias for the host machine running `docker compose up`. A real device
-    // on the same network needs the backend machine's LAN IP — see Settings (follow-up, same
-    // limitation as the Wear OS app's NetworkModule).
-    private const val BASE_URL = "http://10.0.2.2:8000/"
+    // Set at build time via -PankiBaseUrl (see app/build.gradle.kts); defaults to the emulator's
+    // alias for the host. Uploading a 20MB textbook over a phone connection can comfortably
+    // outlast OkHttp's 10s default write timeout, so the timeouts below are sized for the job
+    // this app actually does rather than left at the defaults.
+    private val BASE_URL: String = BuildConfig.ANKI_BASE_URL
 
     @Provides
     @Singleton
@@ -30,6 +33,9 @@ object NetworkModule {
     @Singleton
     fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(5, TimeUnit.MINUTES)  // the upload itself: large PDFs on a weak connection
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     @Provides

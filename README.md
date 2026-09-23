@@ -574,3 +574,134 @@ was genuinely missing or wrong.
   section asks for reasoning about bottlenecks, and the reasoning here (no shadows, no shimmer, no
   image loading, lazy lists with stable keys, animation keyed to content identity) is exactly that:
   reasoning, not measurement.
+
+## Independent Study Spaces — removing the cross-subject graph (NEW_STRUCTURE)
+
+`NEW_STRUCTURE.MD` retired a product idea rather than a feature: uploads no longer share one
+knowledge base. Each Study Space is an independent subject with its own concepts, learning path,
+student model and teaching opportunities, and the system never tries to connect two of them.
+
+**What was deleted, not hidden.** `app/pipeline/connection_discovery/` (7 modules), the
+`/connections/*` API, `ConnectionOpportunity`, its schema, and its 34 tests are gone; migration
+`e5a8c3d7b201` drops the `connection_opportunities` table (idempotent, with a downgrade that
+restores the shape — the rows were derived data from a pipeline that no longer exists, so they are
+not recoverable and nothing pretends otherwise). No user learning data is rewritten: concepts,
+edges, expansions, reviews and student-model state already belonged to a Study Space through
+`Concept.document_id` and are untouched.
+
+**The real leaks, which were not the connection engine.** Retiring that pipeline had already been
+done in the FEATURES pass; what remained were quieter paths that still reasoned account-wide:
+
+- `run_knowledge_expansion` selected from *every* concept the user owned. Uploading Probability
+  could spend its entire expansion budget deepening Linear Algebra, and whichever space held the
+  highest-degree concepts absorbed every scheduler pass while the others were never enriched.
+- The scheduler's notification tick called the orchestrator with no space at all, so the queued
+  lesson was chosen across all subjects.
+- `POST /notifications/generate`, `POST /expansions/run` and `GET /expansions/pending` all had a
+  global mode.
+- `GET /learning/next` and `/learning/candidates` answered "what should I learn next, anywhere?"
+
+**Scope is now a required argument, not a default.** `generate_candidates`, `rank_candidates`,
+`select_next`, `run_knowledge_expansion`, `serve_next_notification` and `generate_notification` take
+`study_space_id` positionally. Previously it defaulted to `None` meaning "everything", so a caller
+that forgot it got a cross-subject decision silently — an isolation boundary that can be omitted is
+not a boundary. The learning path moved to `GET /study-spaces/{id}/learning-path` and
+`…/next-decision`; the standalone `/learning/explanation` route is gone rather than re-scoped,
+because every breakdown `/learning-path` returns already carries the same components.
+
+**Background jobs are per-space.** The expansion tick iterates Study Spaces and gives each its own
+budget; the notification tick picks one space per tick, least-recently-studied first, so the
+rotation covers every subject without flooding the queue.
+
+**Study Space home** (§21): `GET /study-spaces/{id}` now returns `progress`, `concepts_mastered` and
+`next_concept`, computed from that space's own review states in one pass. `next_concept` comes from
+the orchestrator itself, so the overview and the lesson a tap produces can never disagree.
+
+**Wear OS.** The Progress screen is deleted: it rendered account-wide totals from
+`/dashboard/summary`, which is the cross-subject view this change removes. Settings went with it —
+both were unreachable dead routes. `generateNotification`, `getQueuedNotifications` and
+`getDashboardSummary` are gone from the API client for the same reason. Two destinations remain,
+both inside one Study Space.
+
+**Isolation is tested, not asserted.** `app/tests/test_study_space_isolation.py` covers concept,
+student-model, teacher-context, opportunity, deletion, API and background-job isolation — including
+a test that the orchestrator *raises* when asked an unscoped question, so the boundary is enforced
+by the signature rather than by reviewer memory. Backend suite: 258 passing. The Wear OS module
+compiles clean (`:app:assembleDebug`).
+
+**Known limitations, stated rather than hidden:**
+- **`cognitive_load` remains global, deliberately.** It is a recent-error-rate proxy over the last
+  10 graded responses regardless of space — fatigue is a property of the student, not the subject,
+  which is the kind of genuinely global signal §8 allows. It influences ranking *within* a space and
+  never moves a concept between spaces, but it does mean a frustrating Probability session can
+  slightly damp the next Linear Algebra lesson. Stated because it is a real cross-space coupling.
+- **The web dashboard is still account-wide.** `/dashboard/summary` and `/dashboard/graph` aggregate
+  every concept the user owns. Its connection counters are gone, but it remains the one surface that
+  shows all subjects at once. It is developer-facing application metadata, not part of the watch's
+  learning path — scoping it per space is a follow-up, not something this pass did.
+- **The watch does not render the §21 overview yet.** The backend serves `progress`,
+  `concepts_mastered` and `next_concept`; the library card shows progress and concept count but not
+  "next", because computing it per card would mean one orchestrator run per space and the library's
+  whole promise is that it opens instantly (§19).
+- **Nothing has been run.** The Wear OS changes compile and package; no AVD exists and no device is
+  attached, so no screen has been rendered.
+- **A cross-space `ConceptEdge` is still structurally possible.** Edges carry no space column; they
+  are safe because they are only ever created within a single document's ingestion. The isolation
+  test pins the consequence (candidate pools stay scoped even with a hand-written cross-space edge)
+  rather than the schema.
+
+## Share to Anki — the phone as the ingestion surface
+
+Documents don't live in this app. They arrive in Gmail, Drive, Classroom and browser downloads, and
+a file picker makes the student leave whatever they're reading, open the companion app, and go find
+the same file again. The share sheet removes that: the PDF already on screen is two taps from being
+a Study Space.
+
+`android/` now implements it. The manifest had declared the share filter since it was written, but
+`MainActivity` never read the incoming intent — tapping "Anki" in the share sheet opened the app and
+dropped the document on the floor.
+
+- **Share handling end to end.** `SharedDocuments` parses `ACTION_SEND` and `ACTION_SEND_MULTIPLE`
+  (a lecture pack is usually several PDFs), `MainActivity` handles both a cold start and
+  `onNewIntent` (sharing again while the app is open), and the upload screen starts immediately on
+  arrival — the student already made their choice in the other app.
+- **Replay protection.** A share is keyed, so an Activity recreation that re-delivers the same
+  intent doesn't upload the same PDF twice. Picking the same file from the in-app picker twice is
+  still two uploads, because that one is deliberate.
+- **Filenames are preserved.** The upload used to be written to a temp file called
+  `upload_<timestamp>.pdf`, and *that* name went to the backend — where it becomes the storage key
+  and the Study Space's title when AI metadata generation fails. A library of timestamps is the
+  opposite of a library of subjects. The real name now comes from `OpenableColumns.DISPLAY_NAME`
+  (a `content://` Uri's last path segment is often an opaque id), sanitized so a provider-supplied
+  name can't escape the cache directory.
+- **Uploads run sequentially**, not in parallel: the backend serialises writes and each document
+  starts an expensive ingestion pass, so firing eight shared PDFs at once would contend for the
+  write lock and gain nothing. Each row shows its own state, and "Uploaded" says *building your
+  Study Space* rather than implying it's ready.
+- **Two runtime blockers fixed that compiling would never have caught.** Android has blocked
+  cleartext HTTP since API 28, so every upload to a self-hosted backend would have failed on a real
+  device; a network security config now permits it for local addresses only, never globally. And
+  OkHttp's 10s default write timeout is shorter than a 20MB textbook on a phone connection — the
+  write timeout is now 5 minutes.
+- **The backend URL is a build-time setting** (`-PankiBaseUrl=…`) instead of a constant, since
+  `10.0.2.2` is the emulator's alias for the host and unreachable from a real phone.
+
+**The module compiles for the first time.** There was no Gradle wrapper in `android/` — that is why
+it had never been built — and the first real compile found a latent bug in `AnkiNavHost.kt`
+(`Modifier.padding` used without its import) that had been in the source since it was written.
+
+**Known limitations, stated rather than hidden:**
+- **Nothing has been run.** `:app:assembleDebug` produces an 11MB APK and the share filters are
+  verified present in the packaged manifest via `aapt2`, but there is no AVD and no attached device.
+  No screen has been rendered and no upload has actually been performed from a phone.
+- **No runtime Settings screen.** The backend URL is fixed at build time, which is fine for the
+  developer and wrong for anybody else. A DataStore-backed URL with a rebuildable OkHttp client is
+  the follow-up.
+- **No background upload.** Uploads live in the ViewModel's scope, so leaving the app mid-transfer
+  cancels them. A large PDF shared over a weak connection wants `WorkManager` with retry; the
+  current design assumes the student stays on screen for the seconds the transfer takes.
+- **Camera scan is still incomplete** — the permission and intent contract are wired, but turning a
+  captured bitmap into a shareable Uri is not done. Unchanged by this pass.
+- **Still single-user.** `get_or_create_default_user` means every install shares one library. The
+  share sheet makes uploading easy for one person; it does not make this multi-user, and auth
+  remains the prerequisite for anyone but you installing it.

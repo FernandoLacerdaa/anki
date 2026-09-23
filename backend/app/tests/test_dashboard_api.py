@@ -1,4 +1,4 @@
-from app.db.models import Concept, ConceptEdge, ConnectionOpportunity, Misconception, ReviewState, User
+from app.db.models import Concept, ConceptEdge, Misconception, ReviewState, User
 
 
 def test_graph_and_summary_empty_with_no_data(client):
@@ -58,22 +58,6 @@ def test_summary_aggregates_misconceptions_and_connections(client):
     db.refresh(b)
 
     db.add(Misconception(user_id=user.id, concept_id=a.id, description="wrong belief"))
-    db.add(
-        ConnectionOpportunity(
-            concept_a_id=a.id,
-            concept_b_id=b.id,
-            connection_type="concept_to_concept",
-            evidence="x",
-            confidence=0.9,
-            educational_value=0.5,
-            transfer_potential=0.5,
-            estimated_learning_gain=0.5,
-            suggested_teaching_angle="x",
-            difficulty="beginner",
-            score_breakdown="{}",
-            status="pending",
-        )
-    )
     db.commit()
     db.close()
 
@@ -81,8 +65,6 @@ def test_summary_aggregates_misconceptions_and_connections(client):
     body = response.json()
     assert body["misconceptions_open"] == 1
     assert body["misconceptions_resolved"] == 0
-    assert body["connections_discovered_total"] == 1
-    assert body["connections_pending"] == 1
 
 
 def test_summary_detects_knowledge_gap(client):

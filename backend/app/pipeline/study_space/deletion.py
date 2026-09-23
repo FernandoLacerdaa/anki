@@ -22,7 +22,6 @@ from app.db.base import SessionLocal
 from app.db.models import (
     Concept,
     ConceptEdge,
-    ConnectionOpportunity,
     ContentItem,
     Document,
     DocumentChunk,
@@ -79,10 +78,6 @@ def purge_study_space(document_id: str) -> None:
             db.query(ExpansionOpportunity).filter(ExpansionOpportunity.concept_id.in_(concept_ids)).delete(
                 synchronize_session=False
             )
-            db.query(ConnectionOpportunity).filter(
-                (ConnectionOpportunity.concept_a_id.in_(concept_ids))
-                | (ConnectionOpportunity.concept_b_id.in_(concept_ids))
-            ).delete(synchronize_session=False)
             db.query(ConceptEdge).filter(
                 (ConceptEdge.from_concept_id.in_(concept_ids)) | (ConceptEdge.to_concept_id.in_(concept_ids))
             ).delete(synchronize_session=False)

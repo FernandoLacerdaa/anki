@@ -140,13 +140,15 @@ async def _process_document_async(document_id: str) -> None:
                 db.rollback()
                 log_opportunities.error("opportunities.failed", error=str(exc))
 
-        # Knowledge Expansion (FEATURES.md): immediately enrich this document's most central
+        # Knowledge Expansion (FEATURES.md): immediately enrich this Study Space's most central
         # concepts with surrounding knowledge a great professor would add beyond the notes, so the
-        # very first thing taught about a concept can already go deeper than the source. Same
+        # very first thing taught about a concept can already go deeper than the source. Scoped to
+        # THIS space (NEW_STRUCTURE.MD): it previously selected from every concept the user owned,
+        # so uploading Probability could spend its expansion budget deepening Linear Algebra. Same
         # non-fatal guard as opportunities — expertise enrichment must never fail the ingest.
         with timed_stage("knowledge_expansion", document_id=document_id) as log_expansion:
             try:
-                expansions, _metrics = await run_knowledge_expansion(db, document.user_id)
+                expansions, _metrics = await run_knowledge_expansion(db, document.user_id, document.id)
                 db.commit()
                 log_expansion.info("expansion.count", count=len(expansions))
             except Exception as exc:  # noqa: BLE001 - non-fatal enrichment, never fails the ingest

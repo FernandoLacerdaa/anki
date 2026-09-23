@@ -15,6 +15,17 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+
+        // Where the backend lives, as a build-time setting rather than a constant in Kotlin.
+        // The default is the Android emulator's alias for the host running `docker compose up`;
+        // a real phone cannot reach that and needs the backend machine's LAN address:
+        //
+        //   ./gradlew :app:assembleDebug -PankiBaseUrl=http://192.168.1.20:8000/
+        //
+        // A runtime Settings screen is the better answer for anyone who isn't the developer, and
+        // is a documented gap rather than something this pass invented.
+        val ankiBaseUrl = (project.findProperty("ankiBaseUrl") as String?) ?: "http://10.0.2.2:8000/"
+        buildConfigField("String", "ANKI_BASE_URL", "\"$ankiBaseUrl\"")
     }
 
     buildTypes {
@@ -25,6 +36,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"

@@ -1,8 +1,26 @@
-# Anki — Android Companion App (scaffold)
+# Anki — Android Companion App
 
-**Status: unbuilt and unverified** — same standard as `wearos/README.md`: no Android SDK,
-`gradle`, JDK, or `adb` in this sandbox. Real, intentionally-correct Kotlin/Compose source
-(MVVM, Hilt DI, Retrofit, Repository pattern, CameraX/WebView integration), never compiled.
+**Status: compiles and packages. Never run.**
+
+The claim that this module was unbuildable was wrong, and it hid a compile error: there was no
+Gradle wrapper in `android/` (only `wearos/` had one), so nobody had ever tried. With the wrapper
+copied across, Android Studio's bundled JDK 21 and the installed SDK build it:
+
+```bash
+cd android
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+./gradlew :app:assembleDebug                                  # emulator default
+./gradlew :app:assembleDebug -PankiBaseUrl=http://192.168.1.20:8000/   # a real phone on your LAN
+```
+
+The first real compile immediately found a latent bug in `AnkiNavHost.kt` — `Modifier.padding`
+used without its import — which had sat there since the file was written. That is the argument for
+building: unbuilt code is not "probably fine", it is unknown.
+
+**This app's job is getting documents in.** The watch is the learning surface and never uploads;
+the phone exists so that a PDF sitting in Gmail, Drive or a browser download becomes a Study Space
+in two taps.
 
 ## What's here vs. FINAL_STEP_PRODUCT_EXPERIENCE.md Part 3
 

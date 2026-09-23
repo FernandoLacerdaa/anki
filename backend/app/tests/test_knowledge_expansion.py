@@ -71,8 +71,23 @@ def db(tmp_path):
     session.close()
 
 
-def _concept(db, name="OLS Estimator", node_type="formula", latex=r"\hat\theta=(X^TX)^{-1}X^Ty"):
-    concept = Concept(user_id=USER_ID, name=name, summary="Least squares.", node_type=node_type, latex=latex, status="active")
+def _space(db, title="Test Space"):
+    """Expansion is per-Study-Space now, so concepts need one to be selectable."""
+    from app.tests.conftest import make_study_space
+
+    return make_study_space(db, USER_ID, title=title)
+
+
+def _concept(db, name="OLS Estimator", node_type="formula", latex=r"\hat\theta=(X^TX)^{-1}X^Ty", space_id=None):
+    concept = Concept(
+        user_id=USER_ID,
+        document_id=space_id,
+        name=name,
+        summary="Least squares.",
+        node_type=node_type,
+        latex=latex,
+        status="active",
+    )
     db.add(concept)
     db.commit()
     return concept
@@ -166,15 +181,16 @@ def test_run_spreads_coverage_across_concepts_not_onto_one(db, monkeypatch):
     # A document's central concepts should each get expanded, rather than every angle piling onto
     # the single most central one.
     _patch(monkeypatch, FakeExpansionLLM())
-    a = _concept(db, name="Concept A")
-    b = _concept(db, name="Concept B")
-    c = _concept(db, name="Concept C")
+    space = _space(db)
+    a = _concept(db, name="Concept A", space_id=space.id)
+    b = _concept(db, name="Concept B", space_id=space.id)
+    c = _concept(db, name="Concept C", space_id=space.id)
     # Give them edges so degree ranking has something to work with.
     db.add(ConceptEdge(from_concept_id=a.id, to_concept_id=b.id, relation_type="prerequisite"))
     db.add(ConceptEdge(from_concept_id=b.id, to_concept_id=c.id, relation_type="prerequisite"))
     db.commit()
 
-    created, metrics = asyncio.run(run_knowledge_expansion(db, USER_ID, concepts_per_run=3))
+    created, metrics = asyncio.run(run_knowledge_expansion(db, USER_ID, space.id, concepts_per_run=3))
 
     concepts_touched = {e.concept_id for e in created}
     assert len(concepts_touched) == 3, "expansion piled onto fewer concepts than it should have"
@@ -183,8 +199,9 @@ def test_run_spreads_coverage_across_concepts_not_onto_one(db, monkeypatch):
 
 def test_run_prefers_concepts_with_the_fewest_existing_expansions(db, monkeypatch):
     _patch(monkeypatch, FakeExpansionLLM())
-    fresh = _concept(db, name="Fresh Concept")
-    saturated = _concept(db, name="Saturated Concept")
+    space = _space(db)
+    fresh = _concept(db, name="Fresh Concept", space_id=space.id)
+    saturated = _concept(db, name="Saturated Concept", space_id=space.id)
     # Pre-fill the saturated concept with an existing expansion so the engine should prefer the
     # fresh one when it can only pick a subset.
     db.add(
@@ -201,12 +218,13 @@ def test_run_prefers_concepts_with_the_fewest_existing_expansions(db, monkeypatc
     )
     db.commit()
 
-    created, _ = asyncio.run(run_knowledge_expansion(db, USER_ID, concepts_per_run=1))
+    created, _ = asyncio.run(run_knowledge_expansion(db, USER_ID, space.id, concepts_per_run=1))
     assert {e.concept_id for e in created} == {fresh.id}
 
 
 def test_no_concepts_is_handled_not_crashed(db, monkeypatch):
     _patch(monkeypatch, FakeExpansionLLM())
-    created, metrics = asyncio.run(run_knowledge_expansion(db, USER_ID))
+    space = _space(db)
+    created, metrics = asyncio.run(run_knowledge_expansion(db, USER_ID, space.id))
     assert created == []
     assert metrics["concepts_available"] == 0

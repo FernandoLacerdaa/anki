@@ -23,19 +23,31 @@ class Candidate(BaseModel):
     knowledge_state: str
 
 
-def generate_candidates(db: Session, user_id: str, now: datetime, study_space_id: str | None = None) -> list[Candidate]:
+def generate_candidates(db: Session, user_id: str, now: datetime, study_space_id: str) -> list[Candidate]:
     """Deterministic candidate generation (Step4 Milestone2) — pure SQL/graph queries over
     Milestone1's student model, no LLM involved. A concept can produce zero, one, or several
     candidates across categories; the scorer (scoring.py) decides which one wins.
 
-    `study_space_id` scopes the whole decision to one Study Space (IMPROVEMENTS.md): the student
-    chose what to study, so the orchestrator only ever reasons over that space's concepts. Omitted
-    only by legacy callers that predate spaces (they still see the full graph)."""
-    concept_query = db.query(Concept).filter(Concept.user_id == user_id)
-    if study_space_id is not None:
-        concept_query = concept_query.filter(Concept.document_id == study_space_id)
-    concepts = concept_query.all()
-    review_states = {rs.concept_id: rs for rs in db.query(ReviewState).filter(ReviewState.user_id == user_id).all()}
+    `study_space_id` is REQUIRED and is the learning boundary (NEW_STRUCTURE.MD §5). It used to be
+    optional, defaulting to the student's entire concept pool — which meant any caller that forgot
+    to pass it silently got a cross-subject decision, teaching Linear Algebra inside a Probability
+    session. An isolation boundary that can be omitted is not a boundary; making it a required
+    argument moves the guarantee from convention to the function signature.
+
+    Review states are loaded for this space's concepts only, so a large unrelated space costs
+    nothing here (§19)."""
+    concepts = (
+        db.query(Concept)
+        .filter(Concept.user_id == user_id, Concept.document_id == study_space_id)
+        .all()
+    )
+    concept_ids = [concept.id for concept in concepts]
+    review_states = {
+        rs.concept_id: rs
+        for rs in db.query(ReviewState)
+        .filter(ReviewState.user_id == user_id, ReviewState.concept_id.in_(concept_ids))
+        .all()
+    } if concept_ids else {}
 
     candidates: list[Candidate] = []
     for concept in concepts:

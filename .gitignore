@@ -21,6 +21,11 @@ docker-compose.override.yml
 
 # Android / Wear OS
 wearos/.gradle/
+android/.gradle/
+android/.idea/
+android/local.properties
+android/*/build/
+android/build/
 wearos/.idea/
 wearos/local.properties
 wearos/*/build/

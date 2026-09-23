@@ -4,6 +4,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.llm.base import GenerationRequest
 from app.db.base import Base
+from app.tests.conftest import make_study_space
 from app.db.models import Concept, ContentItem, ReviewState, User
 from app.pipeline.notification.engine import generate_notification
 from app.pipeline.notification.interactions import handle_interaction
@@ -44,6 +45,12 @@ def user(db):
     return u
 
 
+@pytest.fixture()
+def space(db, user):
+    """Teaching happens inside one Study Space; concepts below belong to this one."""
+    return make_study_space(db, user.id, title="Optimization")
+
+
 @pytest.fixture(autouse=True)
 def fake_llm(monkeypatch):
     fake = FakeAdaptiveLLM()
@@ -52,17 +59,17 @@ def fake_llm(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_generate_notification_returns_none_with_no_concepts(db, user):
-    assert await generate_notification(db, user.id) is None
+async def test_generate_notification_returns_none_with_no_concepts(db, user, space):
+    assert await generate_notification(db, user.id, space.id) is None
 
 
 @pytest.mark.anyio
-async def test_generate_notification_produces_structured_reason(db, user):
-    concept = Concept(user_id=user.id, name="Gradient Descent")
+async def test_generate_notification_produces_structured_reason(db, user, space):
+    concept = Concept(user_id=user.id, document_id=space.id, name="Gradient Descent")
     db.add(concept)
     db.commit()
 
-    notification = await generate_notification(db, user.id)
+    notification = await generate_notification(db, user.id, space.id)
     assert notification is not None
     assert notification.status == "queued"
 
@@ -76,14 +83,14 @@ async def test_generate_notification_produces_structured_reason(db, user):
 
 
 @pytest.mark.anyio
-async def test_removed_interactions_are_rejected(db, user):
+async def test_removed_interactions_are_rejected(db, user, space):
     """Dismiss / Not relevant / Too easy / Too difficult / Save for later were all removed from the
     product. They must be rejected outright, not silently accepted — the vocabulary is the
     contract, and a stale client sending one should get an error rather than a no-op."""
-    concept = Concept(user_id=user.id, name="C")
+    concept = Concept(user_id=user.id, document_id=space.id, name="C")
     db.add(concept)
     db.commit()
-    notification = await generate_notification(db, user.id)
+    notification = await generate_notification(db, user.id, space.id)
 
     for removed in ("dismiss", "not_relevant", "too_easy", "too_difficult", "save_for_later"):
         with pytest.raises(ValueError):
@@ -91,11 +98,11 @@ async def test_removed_interactions_are_rejected(db, user):
 
 
 @pytest.mark.anyio
-async def test_teach_me_more_creates_follow_up_notification_without_grading(db, user):
-    concept = Concept(user_id=user.id, name="C")
+async def test_teach_me_more_creates_follow_up_notification_without_grading(db, user, space):
+    concept = Concept(user_id=user.id, document_id=space.id, name="C")
     db.add(concept)
     db.commit()
-    notification = await generate_notification(db, user.id)
+    notification = await generate_notification(db, user.id, space.id)
 
     result = await handle_interaction(db, user.id, notification.id, "teach_me_more")
     assert result.follow_up_notification_id is not None
@@ -106,11 +113,11 @@ async def test_teach_me_more_creates_follow_up_notification_without_grading(db, 
 
 
 @pytest.mark.anyio
-async def test_show_another_analogy_creates_analogy_follow_up(db, user):
-    concept = Concept(user_id=user.id, name="C")
+async def test_show_another_analogy_creates_analogy_follow_up(db, user, space):
+    concept = Concept(user_id=user.id, document_id=space.id, name="C")
     db.add(concept)
     db.commit()
-    notification = await generate_notification(db, user.id)
+    notification = await generate_notification(db, user.id, space.id)
 
     result = await handle_interaction(db, user.id, notification.id, "show_another_analogy")
     assert result.follow_up_notification_id is not None
@@ -123,26 +130,26 @@ async def test_show_another_analogy_creates_analogy_follow_up(db, user):
 
 
 @pytest.mark.anyio
-async def test_invalid_interaction_type_raises(db, user):
-    concept = Concept(user_id=user.id, name="C")
+async def test_invalid_interaction_type_raises(db, user, space):
+    concept = Concept(user_id=user.id, document_id=space.id, name="C")
     db.add(concept)
     db.commit()
-    notification = await generate_notification(db, user.id)
+    notification = await generate_notification(db, user.id, space.id)
 
     with pytest.raises(ValueError):
         await handle_interaction(db, user.id, notification.id, "not_a_real_interaction")
 
 
 @pytest.mark.anyio
-async def test_full_loop_closes_and_changes_future_orchestrator_decisions(db, user):
+async def test_full_loop_closes_and_changes_future_orchestrator_decisions(db, user, space):
     """The literal continuous learning loop (Part 5): generate -> interact -> student model
     updates -> a second generate call reflects the updated state (this concept is no longer
     knowledge_state=unknown)."""
-    concept = Concept(user_id=user.id, name="C")
+    concept = Concept(user_id=user.id, document_id=space.id, name="C")
     db.add(concept)
     db.commit()
 
-    first = await generate_notification(db, user.id)
+    first = await generate_notification(db, user.id, space.id)
     # Grade the concept correct via the real review path (what POST /reviews does) — this is what
     # advances knowledge_state. The watch interactions no longer grade directly since "Too easy"
     # was removed (CORRECT.md Task 1); grading is the review contract's job, not an interaction's.
@@ -152,7 +159,7 @@ async def test_full_loop_closes_and_changes_future_orchestrator_decisions(db, us
     rs = db.query(ReviewState).filter(ReviewState.user_id == user.id, ReviewState.concept_id == concept.id).first()
     assert rs.knowledge_state == "recognized"
 
-    second = await generate_notification(db, user.id)
+    second = await generate_notification(db, user.id, space.id)
     assert second is not None
     import json
 

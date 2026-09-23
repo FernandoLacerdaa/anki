@@ -1,7 +1,6 @@
 package com.anki.wearos.data.repository
 
 import com.anki.wearos.data.api.AnkiApiService
-import com.anki.wearos.data.api.dto.DashboardSummaryDto
 import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
@@ -18,10 +17,6 @@ import javax.inject.Singleton
 class LearningRepository @Inject constructor(
     private val api: AnkiApiService,
 ) {
-    suspend fun generateNotification(): NotificationDto = api.generateNotification()
-
-    suspend fun getQueuedNotifications(): List<NotificationDto> = api.getQueuedNotifications()
-
     suspend fun getNotification(id: String): NotificationDto = api.getNotification(id)
 
     suspend fun interact(notificationId: String, interactionType: String): InteractionResponseDto =
@@ -37,5 +32,4 @@ class LearningRepository @Inject constructor(
         api.deleteStudySpace(studySpaceId)
     }
 
-    suspend fun getDashboardSummary(): DashboardSummaryDto = api.getDashboardSummary()
 }

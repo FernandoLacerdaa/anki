@@ -10,14 +10,10 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.anki.wearos.presentation.content.ContentCardScreen
 import com.anki.wearos.presentation.library.LibraryScreen
-import com.anki.wearos.presentation.progress.ProgressScreen
-import com.anki.wearos.presentation.settings.SettingsScreen
 
 object Routes {
     const val LIBRARY = "library"
     const val CONTENT = "content/{notificationId}?space={space}&spaceId={spaceId}"
-    const val PROGRESS = "progress"
-    const val SETTINGS = "settings"
 
     const val ARG_NOTIFICATION_ID = "notificationId"
     const val ARG_SPACE = "space"
@@ -31,7 +27,12 @@ object Routes {
         "content/$notificationId?space=${Uri.encode(spaceTitle)}&spaceId=${Uri.encode(spaceId)}"
 }
 
-/** The watch opens into the Study Library, not a global feed. The student picks a space; the
+/** The watch opens into the Study Library — a list of independent subjects (NEW_STRUCTURE.MD §20).
+ *
+ * There are exactly two destinations, and both are inside one Study Space. The Progress and
+ * Settings routes are gone: Progress rendered account-wide totals from `/dashboard/summary`, which
+ * is the cross-subject view this architecture removes, and neither route was reachable from any
+ * screen — dead UI describing an architecture that no longer exists. The student picks a space; the
  * backend returns what to teach next inside it (served from a precomputed pool, so the jump is
  * instant); ContentCardScreen renders it. Skip stays within the content screen; follow-ups
  * navigate onward carrying the same space title, so the header never goes blank mid-flow. */
@@ -77,7 +78,5 @@ fun AnkiNavHost(navController: NavHostController = rememberSwipeDismissableNavCo
                 },
             )
         }
-        composable(Routes.PROGRESS) { ProgressScreen() }
-        composable(Routes.SETTINGS) { SettingsScreen() }
     }
 }

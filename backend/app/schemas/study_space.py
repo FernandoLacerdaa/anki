@@ -22,6 +22,10 @@ class StudySpaceCard(BaseModel):
 
 
 class StudySpaceDetail(BaseModel):
+    """One Study Space's home (NEW_STRUCTURE.MD §21): everything needed to answer "where am I in
+    this subject, and what's next" in a single call, so the watch renders the space overview
+    without a second round trip."""
+
     id: str
     filename: str
     title: str
@@ -33,6 +37,15 @@ class StudySpaceDetail(BaseModel):
     status: str
     uploaded_at: datetime
     last_studied_at: datetime | None
+    # 0..1, same definition as the library card's: mean mastery across this space's concepts.
+    progress: float = 0.0
+    # How many of this space's concepts have reached "understood" or beyond. The honest companion
+    # to `progress` — a mean can look healthy while nothing is actually solid yet.
+    concepts_mastered: int = 0
+    # The name of the concept this space would teach next, from the same deterministic orchestrator
+    # that serves the lesson — so the overview and the lesson can never disagree. None when the
+    # space has nothing left to teach right now.
+    next_concept: str | None = None
 
 
 class DeleteAccepted(BaseModel):
