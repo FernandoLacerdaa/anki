@@ -20,15 +20,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Chip
@@ -36,8 +41,11 @@ import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import com.anki.wearos.data.api.dto.NotificationDto
-import com.anki.wearos.data.api.dto.TeachingBlockDto
 import com.anki.wearos.presentation.components.AccentDot
+import com.anki.wearos.presentation.components.AnkiScaffold
+import com.anki.wearos.presentation.components.rotaryScroll
+import com.anki.wearos.presentation.components.AnkiChips
+import com.anki.wearos.presentation.components.ButtonLabel
 import com.anki.wearos.presentation.components.ErrorState
 import com.anki.wearos.presentation.components.MessageState
 import com.anki.wearos.presentation.components.SkeletonBlock
@@ -45,6 +53,14 @@ import com.anki.wearos.presentation.components.humanizeStrategy
 import com.anki.wearos.presentation.theme.AnkiPalette
 import com.anki.wearos.presentation.theme.AnkiShapes
 import com.anki.wearos.presentation.theme.AnkiSpacing
+import com.anki.wearos.presentation.theme.AnkiType
+
+/** Gap between paragraphs of one block — clearly larger than the 22sp line spacing inside them,
+ * so a paragraph break is something the eye actually registers. */
+private val PARAGRAPH_GAP = 12.dp
+
+/** Extra room before a new block, on top of the paragraph gap: block > paragraph > line. */
+private val BLOCK_EXTRA_GAP = 10.dp
 
 /** Transition timings. Short enough that the student never waits on the animation — the incoming
  * lesson fades in slightly slower than the outgoing one leaves, so there is never a blank frame
@@ -83,20 +99,22 @@ fun ContentCardScreen(
     }
 
     when (val current = state) {
-        is ContentUiState.Loading -> LessonSkeleton(viewModel.spaceTitle)
+        // Non-scrolling states still get the frame, so the time never disappears mid-flow.
+        is ContentUiState.Loading -> AnkiScaffold(listState = null) { LessonSkeleton(viewModel.spaceTitle) }
 
-        is ContentUiState.Error -> ErrorState(
-            error = current.error,
-            onRetry = { viewModel.retry() },
-        )
+        is ContentUiState.Error -> AnkiScaffold(listState = null) {
+            ErrorState(error = current.error, onRetry = { viewModel.retry() })
+        }
 
-        is ContentUiState.Exhausted -> MessageState(
-            title = "That's every angle",
-            detail = "Nothing new to add on this one right now.",
-        )
+        is ContentUiState.Exhausted -> AnkiScaffold(listState = null) {
+            MessageState(
+                title = "That's every angle",
+                detail = "Nothing new to add on this one right now.",
+            )
+        }
 
         // Already navigating away; keep the frame occupied so nothing flashes empty on the way out.
-        is ContentUiState.Responded -> LessonSkeleton(viewModel.spaceTitle)
+        is ContentUiState.Responded -> AnkiScaffold(listState = null) { LessonSkeleton(viewModel.spaceTitle) }
 
         is ContentUiState.Ready -> {
             // Crossfade between lessons rather than cutting. Skip and Continue replace the content
@@ -147,23 +165,42 @@ private fun LessonContent(
     onRespond: (InteractionType) -> Unit,
 ) {
     val listState = rememberScalingLazyListState()
+    // Computed once per lesson, not per recomposition: re-paragraphing is cheap, but a list that
+    // rebuilt its items on every `submitting` flip would also churn their keys.
+    val lines = remember(notification) { lessonLines(notification) }
+
+    // The frame is per lesson, inside the crossfade, because the list state is: every lesson is a
+    // fresh list that starts at the top, and its scroll indicator must track that list, not the
+    // previous one.
+    AnkiScaffold(listState = listState) {
     ScalingLazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
+        // The bezel is how a Galaxy Watch is meant to scroll. A finger dragged across the lesson
+        // covers the very text being read.
+        modifier = Modifier.fillMaxSize().rotaryScroll(listState),
+        contentPadding = PaddingValues(horizontal = readingInset(), vertical = 10.dp),
+        // Three distinct distances, each visibly larger than the last: line spacing (inside the
+        // text style), the gap between paragraphs (here), and the extra gap before a new block
+        // (`startsBlock`). The first version used a 6dp paragraph gap, which on screen was barely
+        // larger than the line spacing — the text was split into paragraphs that nobody could see.
+        verticalArrangement = Arrangement.spacedBy(PARAGRAPH_GAP),
+        // Gentler than Wear's default 0.7 shrink. Text near the edge still recedes — it fades, and
+        // shrinks a little — but no longer visibly collapses while you are part-way through it.
+        scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.92f, edgeAlpha = 0.45f),
     ) {
-        item { LessonHeader(spaceTitle = spaceTitle, strategy = notification.strategy) }
-        item {
+        item(key = "header") { LessonHeader(spaceTitle = spaceTitle, strategy = notification.strategy) }
+        item(key = "headline") {
             Text(
                 notification.headline,
-                style = MaterialTheme.typography.title3,
+                // Balanced breaking for the headline too: no single word stranded on its last line.
+                style = MaterialTheme.typography.title3.copy(lineBreak = LineBreak.Heading),
                 color = MaterialTheme.colors.onSurface,
+                modifier = Modifier.padding(bottom = AnkiSpacing.tight),
             )
         }
-        items(notification.blocks) { block -> TeachingBlock(block) }
+        items(lines, key = { it.key }) { line -> LessonLineView(line) }
 
-        item { Spacer(Modifier.height(AnkiSpacing.tight)) }
+        item { Spacer(Modifier.height(AnkiSpacing.sectionGap)) }
         item {
             ActionChip(
                 label = "Another way",
@@ -191,6 +228,7 @@ private fun LessonContent(
             )
         }
         item { Spacer(Modifier.height(AnkiSpacing.inner)) }
+    }
     }
 }
 
@@ -227,37 +265,135 @@ private fun LessonHeader(spaceTitle: String, strategy: String?) {
     }
 }
 
-/** A block's prose, plus its notation when it has any.
- *
- * `latex` arrives already rendered to Unicode by the backend (`θ̂ = (XᵀX)⁻¹Xᵀy`), so it's shown in
- * the normal proportional face — monospace would break the combining accents and read like code.
- * A display equation gets its own raised inset: centred, high contrast, with real breathing room,
- * so the eye finds the mathematics instantly among prose. A flat rounded rectangle costs nothing
- * to render, which is why notation can be first-class here without a rendering engine. */
+/** One readable unit of a lesson. A teaching block is broken into several of these so that each
+ * list item is short — see ReadableText.kt for why that matters on a scrolling watch list. */
+private sealed interface LessonLine {
+    val key: String
+    /** True for the first line of a new block, which gets extra space above it. */
+    val startsBlock: Boolean
+
+    /** `label` is set only on a block's first paragraph. It lives inside the paragraph's item rather
+     * than as an item of its own, so the paragraph gap never separates a label from its text. */
+    data class Paragraph(
+        override val key: String,
+        val text: String,
+        override val startsBlock: Boolean,
+        val label: String? = null,
+    ) : LessonLine
+    data class Prompt(override val key: String, val label: String, val text: String) : LessonLine {
+        override val startsBlock = true
+    }
+    data class Signpost(override val key: String, val label: String, val text: String) : LessonLine {
+        override val startsBlock = true
+    }
+    data class Equation(override val key: String, val latex: String) : LessonLine {
+        override val startsBlock = false
+    }
+}
+
+/** Turns the backend's blocks into watch-sized lines. Pure: same lesson, same lines. */
+private fun lessonLines(notification: NotificationDto): List<LessonLine> {
+    val lines = mutableListOf<LessonLine>()
+    var previousType: String? = null
+
+    notification.blocks.forEachIndexed { blockIndex, block ->
+        val type = block.blockType
+        val text = block.content.trim()
+
+        when {
+            // A question is a pause, not more exposition: one raised card, kept whole.
+            isPrompt(type) && text.isNotEmpty() ->
+                lines += LessonLine.Prompt("b$blockIndex-prompt", blockLabel(type), text)
+
+            // "Up next" is navigation, not content — quiet, at the end.
+            isSignpost(type) && text.isNotEmpty() ->
+                lines += LessonLine.Signpost("b$blockIndex-next", blockLabel(type), text)
+
+            else -> {
+                val label = blockLabel(type).takeIf { shouldLabel(type, previousType, notification.strategy) }
+                splitIntoReadableParagraphs(text).forEachIndexed { i, paragraph ->
+                    lines += LessonLine.Paragraph(
+                        key = "b$blockIndex-p$i",
+                        text = paragraph,
+                        // Every block after the first opens with extra room, labelled or not.
+                        startsBlock = i == 0 && blockIndex > 0,
+                        label = if (i == 0) label else null,
+                    )
+                }
+            }
+        }
+
+        block.latex?.takeIf { it.isNotBlank() }?.let { lines += LessonLine.Equation("b$blockIndex-eq", it) }
+        previousType = type
+    }
+    return lines
+}
+
 @Composable
-private fun TeachingBlock(block: TeachingBlockDto) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            block.content,
-            style = MaterialTheme.typography.body2,
-            color = MaterialTheme.colors.onSurface,
-        )
-        block.latex?.takeIf { it.isNotBlank() }?.let { latex ->
+private fun LessonLineView(line: LessonLine) {
+    val gap = if (line.startsBlock) Modifier.padding(top = BLOCK_EXTRA_GAP) else Modifier
+    when (line) {
+        is LessonLine.Paragraph -> Column(modifier = gap.fillMaxWidth()) {
+            line.label?.let {
+                Text(it, style = AnkiType.blockLabel, color = AnkiPalette.violetSoft)
+                Spacer(Modifier.height(AnkiSpacing.tight))
+            }
+            Text(line.text, style = AnkiType.reading, color = MaterialTheme.colors.onSurface)
+        }
+
+        is LessonLine.Prompt -> Column(
+            modifier = gap
+                .fillMaxWidth()
+                .clip(AnkiShapes.inset)
+                .background(AnkiPalette.surfaceRaised)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(line.label, style = AnkiType.blockLabel, color = AnkiPalette.violetSoft)
+            Spacer(Modifier.height(AnkiSpacing.tight))
+            Text(line.text, style = AnkiType.reading, color = MaterialTheme.colors.onSurface)
+        }
+
+        is LessonLine.Signpost -> Column(modifier = gap.fillMaxWidth()) {
+            Text(line.label, style = AnkiType.blockLabel, color = MaterialTheme.colors.onSurfaceVariant)
+            Spacer(Modifier.height(AnkiSpacing.tight))
             Text(
-                latex,
-                style = MaterialTheme.typography.body1,
-                color = MaterialTheme.colors.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = AnkiSpacing.inner, bottom = AnkiSpacing.tight)
-                    .clip(AnkiShapes.inset)
-                    .background(AnkiPalette.surfaceRaised)
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
-                    .semantics { contentDescription = "Equation" },
+                line.text,
+                style = MaterialTheme.typography.body2,
+                color = MaterialTheme.colors.onSurfaceVariant,
             )
         }
+
+        // `latex` arrives already rendered to Unicode by the backend (`θ̂ = (XᵀX)⁻¹Xᵀy`), so it is
+        // shown in the proportional face — monospace would break the combining accents. A display
+        // equation gets its own raised inset so the eye finds the mathematics among prose.
+        is LessonLine.Equation -> Text(
+            line.latex,
+            style = MaterialTheme.typography.body1,
+            color = MaterialTheme.colors.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = AnkiSpacing.tight)
+                .clip(AnkiShapes.inset)
+                .background(AnkiPalette.surfaceRaised)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .semantics { contentDescription = "Equation" },
+        )
     }
+}
+
+/**
+ * Side inset for reading text, sized from the screen rather than fixed.
+ *
+ * A round screen is narrowest exactly where the top and bottom lines of a scrolling paragraph sit,
+ * and a fixed 14dp left text there touching the bezel. ~10% of the width on a round face keeps
+ * every line inside the circle — and a narrower measure is easier to read anyway: the eye loses
+ * its place returning across a long line, even a short-long one.
+ */
+@Composable
+private fun readingInset(): Dp {
+    val configuration = LocalConfiguration.current
+    return if (configuration.isScreenRound) (configuration.screenWidthDp * 0.10f).dp else 12.dp
 }
 
 /** One action chip. A single definition so every action is identically sized and shaped, with
@@ -265,9 +401,10 @@ private fun TeachingBlock(block: TeachingBlockDto) {
 @Composable
 private fun ActionChip(label: String, onClick: () -> Unit, enabled: Boolean, primary: Boolean) {
     Chip(
-        label = { Text(label) },
+        label = { ButtonLabel(label) },
         onClick = onClick,
-        colors = if (primary) ChipDefaults.primaryChipColors() else ChipDefaults.secondaryChipColors(),
+        colors = if (primary) AnkiChips.primary() else AnkiChips.secondary(),
+        border = if (primary) ChipDefaults.chipBorder() else AnkiChips.secondaryBorder(),
         shape = AnkiShapes.card,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
@@ -282,7 +419,7 @@ private fun ActionChip(label: String, onClick: () -> Unit, enabled: Boolean, pri
 private fun LessonSkeleton(spaceTitle: String) {
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = readingInset(), vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
     ) {
         item { LessonHeader(spaceTitle = spaceTitle, strategy = null) }

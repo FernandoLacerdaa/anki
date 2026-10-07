@@ -295,3 +295,57 @@ def test_background_expansion_runs_per_space_not_across_the_account(monkeypatch)
     scheduler_worker._run_knowledge_expansion_tick()
 
     assert set(calls) == expected, "expansion did not run once per Study Space"
+
+
+# --- Progress (the simple per-subject dashboard) ------------------------------------------------
+
+def test_progress_buckets_add_up_and_stay_within_the_space(client):
+    """Every concept is in exactly one bucket, and none of another subject's concepts appear."""
+    db = client.SessionLocal()
+    user = User(email="default@local", display_name="Default User")
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    probability = make_study_space(db, user.id, title="Probability")
+    algebra = make_study_space(db, user.id, title="Linear Algebra")
+
+    learned, untouched = (
+        Concept(user_id=user.id, document_id=probability.id, name="Random Variables", status="active"),
+        Concept(user_id=user.id, document_id=probability.id, name="Expectation", status="active"),
+    )
+    db.add_all([learned, untouched, Concept(user_id=user.id, document_id=algebra.id, name="Eigenvectors", status="active")])
+    db.commit()
+    db.refresh(learned)
+    item = ContentItem(concept_id=learned.id, content_type="recall", payload="{}")
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    record_review(db, user.id, learned.id, item.id, "knew_it", 1000)
+    db.commit()
+    probability_id = probability.id
+    db.close()
+
+    body = client.get(f"/api/v1/study-spaces/{probability_id}/progress").json()
+
+    assert body["concept_count"] == 2
+    assert body["mastered"] + body["learning"] + body["not_started"] == body["concept_count"]
+    names = {c["name"] for key in ("up_next", "needs_review", "recently_mastered") for c in body[key]}
+    assert "Eigenvectors" not in names, "another subject's concept leaked into this subject's progress"
+
+
+def test_progress_lists_are_short(client):
+    """A list of fifty is a list nobody reads — every list is capped."""
+    db = client.SessionLocal()
+    user = User(email="default@local", display_name="Default User")
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    space = make_study_space(db, user.id, title="Big Book")
+    db.add_all([Concept(user_id=user.id, document_id=space.id, name=f"C{i}", status="active") for i in range(30)])
+    db.commit()
+    space_id = space.id
+    db.close()
+
+    body = client.get(f"/api/v1/study-spaces/{space_id}/progress").json()
+    assert body["not_started"] == 30
+    assert len(body["up_next"]) <= 5

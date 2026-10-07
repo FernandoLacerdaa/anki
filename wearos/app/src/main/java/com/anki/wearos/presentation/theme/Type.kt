@@ -3,6 +3,7 @@ package com.anki.wearos.presentation.theme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Typography
 
@@ -54,3 +55,41 @@ val AnkiTypography = Typography(
         letterSpacing = 0.4.sp,
     ),
 )
+
+/**
+ * Text styles outside the Wear Material role set — chiefly the one the lesson itself is read in.
+ */
+object AnkiType {
+    /**
+     * Lesson prose: the thing the student actually reads, so it gets its own style instead of
+     * borrowing `body2`, which also has to serve captions and dialog copy.
+     *
+     * Sized and spaced for reading on a wrist rather than for fitting more in:
+     * - 15sp, one step up from body2's 14sp — at arm's length on a moving wrist, the smaller size is
+     *   where legibility goes first.
+     * - 22sp line height (~1.47×). Generous leading is what makes a narrow column readable; tight
+     *   leading on short lines turns a paragraph into a block of texture.
+     * - `LineBreak.Paragraph`: balanced, high-quality line breaking. On a column only ~24 characters
+     *   wide the default greedy breaker leaves a ragged right edge and orphaned last words; this
+     *   evens line lengths across the whole paragraph. Hyphenation is deliberately left off — it
+     *   uses the device locale, and English lessons on a Portuguese-locale watch would be broken
+     *   with the wrong language's rules.
+     */
+    val reading = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.1.sp,
+        lineBreak = LineBreak.Paragraph,
+    )
+
+    /** A block's label ("Think about it", "In practice"): small, medium weight, tracked. */
+    val blockLabel = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.4.sp,
+    )
+}

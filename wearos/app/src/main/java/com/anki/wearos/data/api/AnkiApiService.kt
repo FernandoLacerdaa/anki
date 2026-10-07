@@ -1,9 +1,12 @@
 package com.anki.wearos.data.api
 
+import com.anki.wearos.data.api.dto.AchievementsDto
+import com.anki.wearos.data.api.dto.FolderDto
 import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
 import com.anki.wearos.data.api.dto.SkipResponseDto
+import com.anki.wearos.data.api.dto.StreakDto
 import com.anki.wearos.data.api.dto.StudySpaceCardDto
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -33,6 +36,18 @@ interface AnkiApiService {
     suspend fun skip(@Path("id") id: String): SkipResponseDto
 
     // --- Study Spaces (IMPROVEMENTS.md) ---
+
+    /** The study streak. `tz` is the watch's IANA zone, so days end at the student's midnight. */
+    @GET("api/v1/streak")
+    suspend fun getStreak(@retrofit2.http.Query("tz") tz: String): StreakDto
+
+    /** Achievements; the watch reads only whether any are new. Celebrating them is the phone's job. */
+    @GET("api/v1/achievements")
+    suspend fun getAchievements(@retrofit2.http.Query("tz") tz: String): AchievementsDto
+
+    /** Shelves, so the watch library is organized exactly like the phone's. */
+    @GET("api/v1/folders")
+    suspend fun listFolders(): List<FolderDto>
 
     /** The Study Library — one lightweight card per space. The watch's home screen. */
     @GET("api/v1/study-spaces")

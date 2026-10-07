@@ -40,3 +40,6 @@ wearos/.cxx/
 # Editors
 .vscode/
 .idea/
+
+# Browser automation output (screenshots, console logs) — never part of the product
+.playwright-mcp/

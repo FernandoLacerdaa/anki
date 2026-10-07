@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,8 +7,9 @@ from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
+from app.core.time_utils import ensure_aware
 from app.core.queue.base import TaskQueue
-from app.db.models import Concept, Document, ReviewState
+from app.db.models import Concept, Document, Folder, ReviewState
 from app.dependencies import get_db, get_task_queue
 from app.pipeline.notification.engine import serve_next_notification
 from app.pipeline.orchestrator.orchestrator import OrchestratorDecision, rank_candidates, select_next
@@ -15,7 +17,14 @@ from app.pipeline.orchestrator.scoring import ScoreBreakdown
 from app.pipeline.student_model.knowledge_state import UNDERSTOOD_PLUS_STATES
 from app.pipeline.study_space.deletion import mark_deleted, purge_study_space
 from app.schemas.notification import NotificationResponse
-from app.schemas.study_space import DeleteAccepted, StudySpaceCard, StudySpaceDetail
+from app.schemas.folder import MoveToFolder
+from app.schemas.study_space import (
+    ConceptRef,
+    DeleteAccepted,
+    StudySpaceCard,
+    StudySpaceDetail,
+    StudySpaceProgress,
+)
 
 router = APIRouter(prefix="/study-spaces", tags=["study-spaces"])
 
@@ -56,6 +65,7 @@ def _card(document: Document, mastery_total: float) -> StudySpaceCard:
         concept_count=document.concept_count,
         status=document.status,
         last_studied_at=document.last_studied_at,
+        folder_id=document.folder_id,
         progress=min(max(progress, 0.0), 1.0),
     )
 
@@ -161,6 +171,91 @@ async def next_teaching(
     return _to_response(db, notification)
 
 
+_LIST_LIMIT = 5
+
+
+@router.get("/{study_space_id}/progress", response_model=StudySpaceProgress)
+async def get_progress(study_space_id: str, db: Session = Depends(get_db)) -> StudySpaceProgress:
+    """One subject's progress: three counts and three short lists. Scoped to THIS space only.
+
+    Two queries and one orchestrator pass, whatever the size of the space — this backs a screen the
+    student opens often, and it must not get slower as their library grows (NEW_STRUCTURE.MD §19).
+    """
+    document = db.get(Document, study_space_id)
+    if document is None or document.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Study space not found")
+
+    user = get_or_create_default_user(db)
+    concepts = (
+        db.query(Concept)
+        .filter(Concept.user_id == user.id, Concept.document_id == study_space_id, Concept.status == "active")
+        .all()
+    )
+    names = {c.id: c.name for c in concepts}
+    states = {
+        rs.concept_id: rs
+        for rs in db.query(ReviewState)
+        .filter(ReviewState.user_id == user.id, ReviewState.concept_id.in_(list(names)))
+        .all()
+    } if names else {}
+
+    mastered, learning, not_started = [], [], []
+    for concept_id in names:
+        state = states.get(concept_id)
+        if state is None or state.knowledge_state == "unknown":
+            not_started.append(concept_id)
+        elif state.knowledge_state in UNDERSTOOD_PLUS_STATES:
+            mastered.append(concept_id)
+        else:
+            learning.append(concept_id)
+
+    # "Needs review" is the spaced-repetition model's own judgement — the card is due — plus
+    # anything already forgotten. Not a heuristic invented for the dashboard.
+    now = datetime.now(timezone.utc)
+    due = [
+        concept_id
+        for concept_id, state in states.items()
+        if state.knowledge_state == "forgotten"
+        or (state.due_at is not None and ensure_aware(state.due_at) <= now and state.knowledge_state != "unknown")
+    ]
+    due.sort(key=lambda cid: ensure_aware(states[cid].due_at) if states[cid].due_at else now)
+
+    recent = sorted(
+        mastered,
+        key=lambda cid: ensure_aware(states[cid].last_reviewed_at) if states[cid].last_reviewed_at else now,
+        reverse=True,
+    )
+
+    # "Up next" is the learning path itself, de-duplicated to one entry per concept (the path can
+    # rank the same concept twice, under different content types).
+    up_next: list[str] = []
+    for breakdown in rank_candidates(db, user.id, study_space_id):
+        concept_id = breakdown.candidate.concept_id
+        if concept_id not in up_next:
+            up_next.append(concept_id)
+        if len(up_next) == _LIST_LIMIT:
+            break
+
+    total = len(names)
+    mastery_sum = sum(state.mastery for state in states.values())
+
+    def refs(ids: list[str]) -> list[ConceptRef]:
+        return [ConceptRef(concept_id=cid, name=names[cid]) for cid in ids[:_LIST_LIMIT] if cid in names]
+
+    return StudySpaceProgress(
+        study_space_id=document.id,
+        title=_display_title(document),
+        progress=min(mastery_sum / total, 1.0) if total else 0.0,
+        concept_count=total,
+        mastered=len(mastered),
+        learning=len(learning),
+        not_started=len(not_started),
+        up_next=refs(up_next),
+        needs_review=refs(due),
+        recently_mastered=refs(recent),
+    )
+
+
 @router.get("/{study_space_id}/learning-path", response_model=list[ScoreBreakdown])
 async def get_learning_path(study_space_id: str, db: Session = Depends(get_db)) -> list[ScoreBreakdown]:
     """This subject's learning path: every eligible next step in THIS Study Space, ranked, each
@@ -199,6 +294,36 @@ async def get_next_decision(study_space_id: str, db: Session = Depends(get_db)) 
     if decision is None:
         raise HTTPException(status_code=404, detail="Nothing to teach in this space right now")
     return decision
+
+
+@router.put("/{study_space_id}/folder", response_model=StudySpaceCard)
+async def move_to_folder(
+    study_space_id: str,
+    request: MoveToFolder,
+    db: Session = Depends(get_db),
+) -> StudySpaceCard:
+    """Put this Study Space on a shelf, or pass null to unfile it.
+
+    Organizational only. Moving a space between folders changes nothing about its concepts, its
+    learning path, its student model or what the Teacher Agent sees — a folder is a label on the
+    library view, never a learning scope.
+    """
+    user = get_or_create_default_user(db)
+    document = db.get(Document, study_space_id)
+    if document is None or document.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Study space not found")
+
+    if request.folder_id is not None:
+        folder = db.get(Folder, request.folder_id)
+        if folder is None or folder.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Folder not found")
+
+    document.folder_id = request.folder_id
+    db.commit()
+    db.refresh(document)
+
+    mastery_total = _progress_by_space(db, user.id).get(document.id, 0.0)
+    return _card(document, mastery_total)
 
 
 @router.delete("/{study_space_id}", response_model=DeleteAccepted, status_code=202)

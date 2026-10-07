@@ -4,6 +4,7 @@ import fitz
 import pytest
 
 from app.core.llm.base import GenerationRequest
+from app.db.models import DocumentChunk
 
 
 class FakeLLMClient:
@@ -208,7 +209,13 @@ def test_full_vertical_slice(client, fake_llm_client):
     document = client.get(f"/api/v1/documents/{document_id}").json()
     assert document["status"] == "processed"
 
-    assert fake_llm_client.extraction_calls == 2  # one per chunk
+    # One extraction call per chunk — the invariant that matters. The chunk count itself depends
+    # on CHUNK_TARGET_WORDS, so asserting a literal here would break every time that is tuned.
+    db = client.SessionLocal()
+    chunk_count = db.query(DocumentChunk).filter(DocumentChunk.document_id == document["id"]).count()
+    db.close()
+    assert chunk_count >= 1
+    assert fake_llm_client.extraction_calls == chunk_count
 
     concepts_response = client.get(f"/api/v1/documents/{document_id}/concepts")
     assert concepts_response.status_code == 200
@@ -261,7 +268,7 @@ def test_typed_mathematical_nodes_survive_ingestion(client, fake_llm_client):
 
     db = client.SessionLocal()
     try:
-        from app.db.models import Concept
+        from app.db.models import DocumentChunk, Concept
 
         concepts = {c.name: c for c in db.query(Concept).all()}
 

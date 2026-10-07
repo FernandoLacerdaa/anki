@@ -705,3 +705,291 @@ it had never been built — and the first real compile found a latent bug in `An
 - **Still single-user.** `get_or_create_default_user` means every install shares one library. The
   share sheet makes uploading easy for one person; it does not make this multi-user, and auth
   remains the prerequisite for anyone but you installing it.
+
+## One visual identity across phone and watch
+
+The phone app was stock Material 3: default light theme, default `ListItem`, no identity at all,
+while the watch had a mature token system. Uploading and studying felt like two unrelated apps that
+happened to share a backend.
+
+The watch's design language is now the product's design language. `android/…/presentation/theme/`
+mirrors `wearos/…/presentation/theme/` — **the same eleven hex values**, verified identical, because
+the identity is carried by exact colour rather than by "roughly the same dark theme": near-black
+ground (`#0A0A0B`), charcoal cards (`#161619`), one deep-violet accent (`#8B7CF6`) spent only where
+attention is deserved. Corner radii match exactly too — 18dp cards on both, since a radius is a
+signature.
+
+What is *re-pitched* rather than copied: spacing is roughly 1.5× the watch's (a 1.2" round screen
+claws back every pixel; a phone looks cramped without room), and the type scale steps up for
+conversational reading distance while keeping the same weights, tracking and restraint.
+
+Two deliberate departures from phone convention, both in service of the pair:
+
+- **No light theme, and no Material You dynamic colour.** Both are the conventional choice for a
+  standalone phone app, and both would undo the point — letting the wallpaper recolour the phone
+  would make it look unrelated to the watch on half of all devices.
+- **The launch theme is dark too** (`themes.xml` + `windowBackground`). It was
+  `Theme.Material.Light`, so the app flashed white before Compose drew its first frame — the
+  cheapest possible way to look unfinished.
+
+Also in this pass: a shared component vocabulary on the phone (`AnkiCard`, `ProgressTrack`,
+`StatusDot`, `SkeletonBlock`, `MessageState`) mirroring the watch's; skeletons instead of spinners;
+document status translated out of backend vocabulary (`processed` → "Ready to study on your watch");
+and tabs renamed to how the product talks about itself (Add / Library / Progress).
+
+**Two loose ends from the previous pass, closed:**
+- The Dashboard screen had its own hardcoded `10.0.2.2`, so it would have stayed broken on a real
+  phone even after the API client became configurable. It now reads `BuildConfig.ANKI_BASE_URL`.
+- The `CAMERA` permission was still declared for a "Scan with camera" button that no longer exists
+  (it was a stub — the bitmap-to-Uri step was never written). Requesting a permission the app cannot
+  use gets an app refused at review and rightly distrusted by users, so it is gone until the feature
+  is real.
+
+**Known limitations, stated rather than hidden:**
+- **The tokens are duplicated, not shared.** `android/` and `wearos/` are separate Gradle builds
+  using different Material libraries (Material 3 vs Wear Material), so there is no module either can
+  depend on. The files are mirrored and labelled as such. If they drift, the fix is merging both into
+  one Gradle project with a shared `:design` module — a real restructure of two working builds, and
+  not something to do pre-emptively.
+- **Nothing has been rendered.** Both APKs build clean and the palette parity is verified by
+  grepping both token files, but with no AVD and no attached device, no screen has been drawn. Every
+  claim here is about the source. "The values match" is checkable; "it looks good" is not, yet.
+- This is a consistency and maintainability change, not a scaling one. It makes the product feel like
+  one product; it does nothing for the thousand-user path, where auth and Postgres remain the work.
+
+## A readable dashboard, and a curriculum instead of an index
+
+Two complaints, two causes. A 500-page book produced **304 concepts** — every one extraction could
+justify — and the learning dashboard drew **every concept the student owned, across every subject, as
+one force-directed graph**: 326 nodes and 265 edges, which no screen can display legibly. It was also
+the last view in the product still ignoring the rule that each Study Space is an independent subject.
+
+**Fewer concepts, chosen well.** After extraction, a Study Space keeps its most *central* concepts —
+the ones the document relates the most other ideas to — up to `MAX_CONCEPTS_PER_SPACE` (40), and the
+rest are discarded. Centrality reuses the existing `rank_concepts_by_degree`, so the system has one
+notion of what a document is "about", not two. A typical lecture (the MLE notes have 8) is untouched;
+only long documents are trimmed. It runs *before* metadata, the first lesson, opportunities and
+expansion, so the AI title is built from the concepts that matter and no lesson is ever generated for
+one about to be dropped. Discarding is safe at exactly that point because only edges reference a
+freshly extracted concept; the tests assert no edge is left dangling and that another space's concepts
+can never be touched.
+
+**Progress per subject, no graph.** `GET /study-spaces/{id}/progress` returns how far along one
+subject is: three counts (learned / in progress / not started) that always sum to the concept count,
+and three lists capped at five — *up next* straight from the learning path, *needs review* from FSRS's
+own `due_at` plus anything forgotten, and *recently learned*. The phone's Progress tab is now a native
+screen built on it (it used to embed the web page in a WebView), and `/dashboard` in the browser is
+rewritten to the same design. The global `/dashboard/graph` and `/dashboard/summary` endpoints had no
+remaining consumer and are deleted; a test asserts they stay gone.
+
+Verified in a browser at phone width, which caught a real bug before it shipped: long subject titles
+pushed their cards past the screen edge (a CSS grid track defaulting to its content's width instead of
+`minmax(0, 1fr)`). Backend: 275 passing.
+
+**Known limitations, stated rather than hidden:**
+- **The budget only applies to new uploads.** `Trustworthy Online Experiments` still has all 304
+  concepts, because they now carry lessons and expansions that would have to be cascaded away too.
+  Re-uploading it applies the budget; trimming existing spaces in place is not built.
+- **Centrality is a proxy for importance, not importance itself.** Edges come from concepts
+  co-occurring in a chunk, so a foundational idea that a book defines once and then uses implicitly can
+  rank low. Forty is generous enough that this rarely matters; it is not guaranteed never to.
+- **The phone's native Progress screen has not been seen on a device** — the phone was disconnected
+  when it was installed. It compiles; the web version of the same design was verified visually.
+
+## The study streak
+
+A streak on the Progress tab and `/dashboard`: how many days in a row the student has learned
+something. Designed against the research rather than against Duolingo's surface:
+
+- **It counts learning, not app opens.** A day counts when at least one lesson interaction happened
+  on the watch. The documented failure mode of streaks is "meaningless filler activities just to keep
+  the counter alive" — and the phone isn't even where learning happens, so counting its opens would
+  build precisely that.
+- **Rest days are earned, and capped at two.** Missing a day spends a rest day and the streak
+  survives. Duolingo's streak freeze cut churn among at-risk users by 21%, and its experiments found two
+  freezes beat one while three were no better than two. Here they are earned — one per seven days
+  studied — rather than bought, because a currency and a store would be manipulative and wildly
+  off-brand. A rested day keeps the streak alive but never adds to it; only studying does.
+- **Days end at local midnight.** Clients send their IANA timezone; a 23:30 session in São Paulo is
+  that evening's study, not the next day's. An unknown zone degrades to UTC rather than failing.
+- **Today never breaks a streak** — until the day is over it is "at risk", not "missed".
+- **No flame, no confetti, no nagging.** `NEW_DESIGN.MD` asks for calm, precise and explicitly not
+  gamified, so motivation comes from the number and a five-week strip shaded by *how much* was learned
+  each day — a picture of effort, which keeps rewarding real work after the novelty of a counter
+  fades. Missed days are drawn deliberately quiet so a gap reads as rest, not a wall of failure.
+
+**Computed, never stored.** Every watch interaction already writes a timestamped `ReviewLog`, so the
+streak is a pure function of that history (`app/engagement/streak.py`): no table, no migration, no
+state to drift out of sync, and correct retroactively for history that predates the feature.
+
+**It never touches what gets taught.** A streak is account-wide — the one global signal in an
+otherwise per-subject system — which NEW_STRUCTURE §8 permits only if justified and kept separate. It
+lives in `app/engagement/`, outside `app/pipeline/`, and a test fails if any pipeline module imports
+it: a long streak is not evidence of understanding, and the orchestrator must never teach to the habit.
+
+Backend: 295 passing — 15 on the engine's rules in isolation, plus the API, timezone and isolation
+tests. The web version was checked visually at phone width, which caught a strip that stretched to
+the card and became the hero of the page; it is now fixed-size and quiet.
+
+**Known limitations, stated rather than hidden:**
+- **The phone's version has not been seen on screen.** It is installed and compiles; the identical web
+  design was verified visually.
+- **The streak is computed from full history on every request.** Fine for one student; for many it
+  wants a per-day aggregate (one row per user per local day) instead of scanning every review log.
+- **Nothing reminds the student.** There is no "your streak is at risk" notification — deliberately,
+  since nagging is the anxiety the design avoids. A single, quiet, opt-in evening nudge on the watch is
+  the natural next step if retention data says it's needed.
+- **No milestone moment.** Reaching 7 or 30 days changes the "next milestone" line and nothing else.
+
+## The watch library mirrors the phone's
+
+The watch opened to a flat list of every document while the phone grouped them into folders, so the
+two apps disagreed about the shape of the same library. The watch now follows the phone exactly:
+**Library → folder → document → lessons.**
+
+- The top level shows folders first, then any unfiled documents under a quiet "Unfiled" label — the
+  same order as the phone. With no folders it looks exactly as it did before.
+- A folder is the library screen scoped to one shelf (one `LibraryViewModel`, keyed by `folderId`),
+  so the two levels cannot drift apart. Its name replaces "Library" as the screen label: Wear OS has no
+  back button to read, only the swipe, so the screen has to say where you are.
+- Folders and spaces load in parallel — two round trips in series is a visible wait on a watch radio.
+- No new backend: the watch reads the existing `GET /folders` and the `folder_id` already on each card.
+
+**A navigation bug this would have introduced, fixed before it shipped.** Finishing a lesson popped
+the back stack to `Routes.LIBRARY` — correct while the library was flat, but with folders a lesson
+opened inside "Stats" would finish by dropping the student at the *top* of the library. A follow-up
+lesson now replaces only the current one, and finishing steps back exactly one screen, to wherever the
+lesson was opened from.
+
+Also fixed: deleting the last unfiled document flipped the whole library to "Nothing to study yet",
+hiding folders that still held documents.
+
+**Known limitations:** compiles and is built against the current backend address, but has not been run
+on the watch — it was not connected. Folders can only be created, renamed and filled from the phone;
+the watch reads them. That is deliberate (typing a folder name on a 1.2" screen is not a real
+workflow), but it is a limitation.
+
+## The streak on the watch
+
+One swipe left from the watch's library: the same study streak the phone shows, from the same
+`GET /streak` endpoint, with the same rules and the same restraint.
+
+- **A horizontal pager on the home screen only.** That is how Wear OS lays out sibling pages, so the
+  gesture needs no explaining — and it cannot collide with going back. Swipe-*right* is the system
+  dismiss gesture, and the pager exists only on the start destination, where there is nothing to
+  dismiss to. Inside a folder or a lesson it is gone and swipe-right still means back.
+- **Page dots** (`HorizontalPageIndicator`) are the only signal the second page exists; without them it
+  would be a feature most people never find.
+- **Seven days, not five weeks.** A 35-cell grid on a 1.2" round screen is unreadable. The watch shows
+  this week with weekday initials — the slice that answers the one question asked at a glance. Centred
+  throughout, since left-aligned content runs into a round bezel.
+- **Refreshes when it comes into view**, so studying a lesson, returning and swiping over shows today
+  as done immediately — while keeping the last value on screen, so the swipe never lands on a skeleton.
+- The watch palette gained `success` (`#6FCF8B`), which only the phone had; the two palettes are back to
+  twelve identical values.
+
+**Known limitation:** compiles, but has not been run on the watch — it was not connected.
+
+## Native Wear OS polish
+
+The watch app was missing the pieces every native Wear OS app has. These are conventions, not taste,
+so they were added without waiting for a visual check:
+
+- **The time, along the top of every screen** (`TimeText` in a shared `AnkiScaffold`). The one thing a
+  watch must never hide — an app that covers it has taken the watch away from its owner. It scrolls
+  away while reading, so it never sits on top of a lesson, and returns at the top of the list.
+- **A scroll indicator** (`PositionIndicator`) — the curved bar on the right edge. On a round screen
+  with no visible scrollbar it is the only way to tell how much of a lesson is left.
+- **Bezel and crown scrolling** (`rotaryScroll`). On a Galaxy Watch the bezel is the primary way to
+  scroll; dragging a finger across a 1.2" lesson covers the text being read. Rotary events go to
+  whatever has focus, so on the home pager only the *visible* page claims it — otherwise the hidden
+  page could win focus and the bezel would scroll a list nobody can see.
+- **Centred headers.** A left-aligned label at the top of a round screen is clipped by the bezel.
+- **Immediate tap feedback.** Tapping a document disabled every card and showed nothing until the
+  lesson arrived — most of a second on a watch radio, which reads as "did it register?". The tapped
+  card now says *Opening…* at once.
+
+**Not added: a vignette.** Wear apps often fade content at the top and bottom edges, but
+`WATCH_DESING.md` ruled out visual effects, and `MainActivity` documents that decision. This pass is
+about function, not decoration.
+
+**Each lesson owns its frame.** The scaffold sits inside the lesson crossfade, alongside the lesson's
+own list state, so every lesson — including "Another way" — starts at the top rather than inheriting
+the previous one's scroll position.
+
+The lesson screen's reading typography — paragraph splitting, reading insets, gentler edge scaling,
+balanced headline breaks — was reworked outside this session. This pass only wrapped it in the frame
+and added the bezel; that work is untouched.
+
+**Known limitation: none of this has been seen.** It compiles against Wear Material 1.3, but there is
+no emulator image on this machine and the watch was not connected. The risk is layout, not logic —
+for example, whether the centred header clears the time on a 40mm screen.
+
+## The streak, gamified
+
+The user asked for the streak to be *more* gamified — explicitly, to make students stick. That
+reverses the "no flame, no confetti" line `NEW_DESIGN.MD` drew for the first version, and it is their
+call: this section supersedes it. Each mechanic was picked because retention data supports it, and the
+original rules (learning-not-opens, earned rest days, local midnight) are unchanged — 15 existing
+engine tests still pass untouched.
+
+- **A flame that evolves** — ember (1+ days), blaze (7+), gold (30+), legend (100+), grey when out.
+  The tier is decided server-side (`flame_tier`) so phone, watch and web always draw the same flame.
+  The first change is at 7 because a week-plus streak is where Duolingo saw drop-off fall sharply
+  (more than half their DAU held 7+ day streaks once they optimised for it).
+- **A daily goal ring**, separate from the streak. One lesson keeps the streak; the ring asks for
+  1 / 3 / 5 / 10 (Casual / Regular / Serious / Intense, default 3) and fills as you go. Keeping them
+  apart means an ambitious goal can never cost a streak. Daily goals/quests lifted Duolingo's DAU 25%;
+  a nearly-closed ring pulls harder than a number (the goal-gradient effect behind Apple's rings).
+  On the watch the ring is the screen's own edge — an arc round the bezel, gapped for the time and the
+  page dots.
+- **Streak repair.** Miss one day with no rest day to cover it, and doing 3 lessons the next day
+  forgives it. Breaking a streak is the moment users leave (40% lower 30-day retention after a break);
+  letting them earn it back within 48h recovered 18% of those who would have churned. It costs effort,
+  never money, reaches back exactly one day, and rest days are spent first. While the offer is open
+  the streak shows honestly as broken, with "Win back your 12-day streak · 1 of 3" and a countdown.
+- **XP and levels that only go up.** 10 XP per lesson; levels cost progressively more (first session
+  levels you up; titles from Curious to Sage). The counterweight to loss aversion: a broken streak
+  costs the run, never the record.
+- **18 achievements** in three tiers. Mostly *learning* badges (lessons, concepts learned, a 10-lesson
+  day) because badges for doing the core thing retain better than badges for showing up; tiered
+  because retention rises with achievement difficulty; locked ones show a progress bar (Zeigarnik).
+  Plus streak badges and habit ones — early bird, night owl, perfect week, comeback, saved-it.
+- **A celebration, once.** Newly earned achievements come back `new`; the phone and web play a burst
+  + medal pop (+ haptic on the phone), one at a time, and only after the last is dismissed call
+  `POST /achievements/seen` — so leaving mid-way means seeing them again, never missing them, and no
+  device celebrates twice. The watch shows a "new badge" chip but never consumes it.
+- **Evening urgency, only in the evening.** "…keep your 4-day streak · 3h 12m left" appears after
+  18:00 local, when it's useful (Duolingo's streak-saver reminders are late-night for this reason).
+
+**Farm-proof.** A *lesson* is a distinct content item per local day — tapping "another analogy" five
+times on one card is one lesson, one 10 XP, one tick of the ring (tested).
+
+**Storage.** Still no streak table. `users.daily_goal` and an `achievements` table (key, unlocked_at,
+seen_at) were added (migration `a9d3f1c7e2b4`, round-tripped up/down/up). Achievements are stored
+because a badge, once earned, must survive its count dropping (deleting a space deletes its reviews),
+and because "celebrate once" needs memory. Everything else is still a pure function of `ReviewLog`.
+
+**Still outside the pipeline.** `levels.py`, `achievements.py` and `history.py` sit beside
+`streak.py` in `app/engagement/`; the structural test still forbids any pipeline import of it.
+
+Backend: 317 passing (+22: repair in six cases, goal-vs-streak, flame tiers, levels, stats, the
+achievements API's new→seen cycle, preset validation, and the anti-farming rule). Web checked
+visually at phone width in three states (no streak; 12-day blaze with goal met; repair offer). Phone
+installed on the real device: the celebration played and all five of this account's achievements
+were dismissed and recorded as seen server-side. Both Android modules build.
+
+**Known limitations, stated rather than hidden:**
+- **The watch version has not been seen.** It compiles; the watch was not connected. The edge ring's
+  gap angles were chosen by arithmetic, not checked against a 40mm screen.
+- **The phone's streak card has been seen only behind the celebration dialog**, and one frame of the
+  medal mid-pop. The dialog's final state and the goal picker are unverified on device.
+- **`GET /achievements` writes.** It records newly earned badges the first time it observes them —
+  pragmatic (no pipeline hook, which the isolation rule forbids), but a GET with a side effect. The
+  clean version is an engagement listener on review submission.
+- **No push reminder yet.** The evening countdown shows only when the app is open. A streak-saver
+  notification on the watch (Duolingo's highest-value reminder) is the obvious next step.
+- **Still computed from full history per request** — now twice per Progress load (streak +
+  achievements). Fine for one student; for many it wants a per-user per-day aggregate.
+- **No social layer.** Leagues/leaderboards drove Duolingo's largest engagement gains, but this is a
+  single-user MVP with no auth; they need real accounts first.

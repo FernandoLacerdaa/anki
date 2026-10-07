@@ -1,3 +1,14 @@
 <resources>
-    <style name="Theme.AnkiCompanion" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+        The window theme, which exists for the moments Compose is not drawing yet: app launch and
+        the system's own surfaces. It is dark for the same reason the Compose theme ignores the
+        system light/dark setting — the identity is the near-black ground, shared with the watch.
+    -->
+    <style name="Theme.AnkiCompanion" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/anki_ink</item>
+        <item name="android:colorBackground">@color/anki_ink</item>
+        <item name="android:statusBarColor">@color/anki_ink</item>
+        <item name="android:navigationBarColor">@color/anki_ink</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

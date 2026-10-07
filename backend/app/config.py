@@ -27,6 +27,24 @@ class Settings(BaseSettings):
     # default to pick here. Teaching content is deliberately NOT routed through this.
     llm_fast_model: str | None = None
 
+    # How many words the chunker aims to put in one chunk, and therefore the size of the unit
+    # the extractor is asked about. This is the single biggest lever on what ingesting a document
+    # costs, because extraction issues ONE LLM call per chunk: a 500-page book produced 126 chunks
+    # at 750 words and spent 5m44s — 94% of its total ingestion time — on that stage alone.
+    # Doubling it roughly halves the calls, the cost and the wall time.
+    #
+    # The ceiling is not the model's context (a few thousand words is nothing to it) but its
+    # OUTPUT budget: one call must still be able to return every concept in the chunk inside
+    # `max_tokens`. Raising this far beyond ~2000 risks a chunk whose concepts don't fit in the
+    # response, which silently loses the tail of it.
+    chunk_target_words: int = 1500
+
+    # The most concepts one Study Space keeps after extraction (0 = unlimited). Extraction is
+    # exhaustive — a 500-page book yielded 304 concepts, which is an index, not a curriculum, and
+    # drew an unreadable dashboard. The most central concepts are kept (see
+    # pipeline/concept_budget.py); a typical lecture has far fewer than this and is untouched.
+    max_concepts_per_space: int = 40
+
     # Ceiling on LLM calls in flight at once within a single pipeline stage. Ingestion issues
     # many independent calls (one per chunk, per opportunity, per concept expanded); running them
     # sequentially made a document take tens of seconds for no reason. This bounds the resulting

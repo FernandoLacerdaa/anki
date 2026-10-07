@@ -17,4 +17,15 @@ data class StudySpaceCardDto(
     /** 0..1 — how much of this space the student has learned, for the card's progress track.
      * Defaulted so an older backend that doesn't send it still renders (as 0). */
     val progress: Float = 0f,
+    /** Which folder this space sits on, or null for unfiled. Organizational only — it never
+     * affects what is taught. Defaulted so an older backend without folders still renders. */
+    @Json(name = "folder_id") val folderId: String? = null,
+)
+
+/** A shelf in the library, mirroring the phone app. Organizational only. */
+@JsonClass(generateAdapter = true)
+data class FolderDto(
+    val id: String,
+    val name: String,
+    @Json(name = "study_space_count") val studySpaceCount: Int,
 )

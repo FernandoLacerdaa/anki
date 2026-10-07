@@ -5,6 +5,7 @@ extractor ever saw it. They are regression tests in the strict sense: every one 
 against the previous implementation.
 """
 
+from app.config import get_settings
 from app.pipeline.chunking import chunk_pages
 from app.pipeline.cleaning import clean_page_text, clean_pages
 from app.pipeline.parsing.base import ParsedPage
@@ -75,11 +76,14 @@ class TestChunkingPreservesMath:
 
     def test_ordinary_prose_still_packs_and_splits_by_word_budget(self):
         # The math handling must not have broken the plain-prose path it wraps.
-        pages = [_page(" ".join(f"word{i}" for i in range(2000)))]
+        pages = [_page(" ".join(f"word{i}" for i in range(get_settings().chunk_target_words * 3)))]
         chunks = chunk_pages(pages)
 
         assert len(chunks) > 1
-        assert all(len(chunk.text.split()) <= 750 for chunk in chunks)
+        # The budget is configurable (CHUNK_TARGET_WORDS) — what must hold is that chunking
+        # RESPECTS it, not that it happens to be any particular number.
+        budget = get_settings().chunk_target_words
+        assert all(len(chunk.text.split()) <= budget for chunk in chunks)
         assert [chunk.chunk_index for chunk in chunks] == list(range(len(chunks)))
 
 

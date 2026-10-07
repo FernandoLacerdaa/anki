@@ -42,16 +42,21 @@ def create_app() -> FastAPI:
             response.status_code = 503
             return {"status": "not_ready"}
 
+    # `no-cache` makes the browser revalidate on every load (a cheap 304 when nothing changed)
+    # instead of heuristically reusing a stale copy. Without it, an updated page could keep showing
+    # its previous version — a fix to the dashboard went unseen for exactly this reason.
+    _REVALIDATE = {"Cache-Control": "no-cache"}
+
     @app.get("/dashboard")
     async def dashboard() -> FileResponse:
-        return FileResponse(STATIC_DIR / "dashboard.html")
+        return FileResponse(STATIC_DIR / "dashboard.html", headers=_REVALIDATE)
 
     @app.get("/upload")
     async def upload_page() -> FileResponse:
         """Drag-and-drop upload UI over POST /api/v1/documents. The only way into the system
         was a hand-written multipart request: the Android companion app owns this job in the
         design, but it has never been built, which left no usable upload path at all."""
-        return FileResponse(STATIC_DIR / "upload.html")
+        return FileResponse(STATIC_DIR / "upload.html", headers=_REVALIDATE)
 
     @app.exception_handler(OperationalError)
     async def operational_error_handler(_request: Request, exc: OperationalError) -> JSONResponse:

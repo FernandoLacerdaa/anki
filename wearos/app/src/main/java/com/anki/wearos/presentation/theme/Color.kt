@@ -45,19 +45,81 @@ object AnkiPalette {
     /** The unfilled part of a progress track. Visible against the card, quiet against the eye. */
     val track = Color(0xFF2C2C33)
 
+    /** Completion — "done for today", a learned concept. Same value as the phone app's, so the two
+     * palettes stay identical; it was missing here until the streak needed it. */
+    val success = Color(0xFF6FCF8B)
+
     /** Skeleton placeholder blocks while content loads. Between surface and track: present enough
      * to show the shape of what's coming, quiet enough not to read as content. */
     val skeleton = Color(0xFF232329)
+
+    /** The fill of every non-primary button.
+     *
+     * Deliberately much lighter than the card surface. Buttons used to share `Surface` (#161619),
+     * which is 1.10:1 against the screen — a button you could barely locate. This is 1.56:1
+     * against the screen, so it reads as a solid, tappable object on a wrist in daylight, while
+     * white text on it is 11.5:1, well past the 7:1 enhanced-contrast bar. */
+    val buttonSurface = Color(0xFF32323C)
+
+    /** A hairline around secondary buttons, so their edge holds even when the screen is dimmed
+     * or viewed at an angle — the two conditions a watch is actually read in. */
+    val buttonBorder = Color(0xFF4A4A56)
+
+    /** Button label colour. Pure-ish white rather than OnInk's softened tone: a label is read in
+     * a glance, not studied, so it gets the maximum contrast the palette offers. */
+    val buttonText = Color(0xFFFFFFFF)
+}
+
+/**
+ * The game layer's colours — identical hex to the phone's GamePalette and the web dashboard.
+ * Colour here means EARNED: the flame is grey until there is a streak.
+ */
+object GamePalette {
+    val flameOut = Color(0xFF3A3A42)
+    val flameOutCore = Color(0xFF2C2C33)
+    val ember = Color(0xFFFF8A3D)
+    val emberCore = Color(0xFFFFD29A)
+    val blaze = Purple
+    val blazeCore = Color(0xFFD6CFFD)
+    val gold = Color(0xFFF2C14E)
+    val goldCore = Color(0xFFFFF1C4)
+    val legend = Color(0xFF5EE6C4)
+    val legendCore = Color(0xFFD9FFF4)
+
+    val bronze = Color(0xFFD08C5B)
+    val silver = Color(0xFFC9CCD6)
+
+    fun flame(tier: String): Pair<Color, Color> = when (tier) {
+        "ember" -> ember to emberCore
+        "blaze" -> blaze to blazeCore
+        "gold" -> gold to goldCore
+        "legend" -> legend to legendCore
+        else -> flameOut to flameOutCore
+    }
+
+    fun medal(tier: String): Color = when (tier) {
+        "gold" -> gold
+        "silver" -> silver
+        else -> bronze
+    }
 }
 
 /** Wear Material colour roles wired to the palette. `primary` = the purple accent, so any
  * `ChipDefaults.primaryChipColors()` (the single primary action per screen) picks it up
- * automatically; `surface` drives the muted secondary chips and cards. */
+ * automatically.
+ *
+ * Every role below must have a DISTINCT colour value. Wear's `contentColorFor(background)` picks a
+ * text colour by matching the background against these roles by value, in a fixed order, and
+ * `secondaryVariant` is checked before `surface`. This file used to give both the same value, so a
+ * surface-coloured button asked for its text colour, matched `secondaryVariant` first, and got
+ * `onSecondary` — near-black. Secondary button labels rendered at 1.10:1 contrast: present, and
+ * effectively invisible. Buttons now set their colours explicitly (see AnkiChips) rather than
+ * relying on this lookup, and the collision is removed so nothing else can fall into it. */
 val AnkiColors = Colors(
     primary = Purple,
     primaryVariant = PurpleDeep,
     secondary = AnkiPalette.violetSoft,
-    secondaryVariant = Surface,
+    secondaryVariant = PurpleDeep,  // must not equal `surface` — see the note above
     background = Ink,
     surface = Surface,
     error = Danger,

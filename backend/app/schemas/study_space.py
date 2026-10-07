@@ -13,6 +13,9 @@ class StudySpaceCard(BaseModel):
     concept_count: int
     status: str
     last_studied_at: datetime | None
+    # Which shelf this space sits on, or null for unfiled. Organizational only — it never affects
+    # what is taught (see db/models/folder.py).
+    folder_id: str | None = None
     # 0..1 — how much of this space the student has actually learned (mean mastery across its
     # concepts, with never-studied concepts counting as 0). Added for the library card's progress
     # indicator (DESIGN.md): a read-only projection of data the student model already stores, not
@@ -54,3 +57,33 @@ class DeleteAccepted(BaseModel):
 
     id: str
     status: str
+
+
+class ConceptRef(BaseModel):
+    concept_id: str
+    name: str
+
+
+class StudySpaceProgress(BaseModel):
+    """How far along one subject is, in a shape a person can read at a glance.
+
+    This replaced a force-directed graph of every concept the student owned, across every subject,
+    which reached 326 nodes and could not be read on any screen. Three numbers and three short
+    lists answer the questions the graph was supposed to: how much have I learned, what comes next,
+    and what am I forgetting.
+    """
+
+    study_space_id: str
+    title: str
+    progress: float  # 0..1, mean mastery across the space's concepts
+    concept_count: int
+
+    # Every concept is in exactly one bucket, so the three always add up to concept_count.
+    mastered: int  # understood or beyond
+    learning: int  # started, not yet understood (including forgotten ones)
+    not_started: int
+
+    # Capped and short on purpose. A list of fifty is a list nobody reads.
+    up_next: list[ConceptRef]  # what the learning path would teach next, in order
+    needs_review: list[ConceptRef]  # FSRS says it's due, or it has been forgotten
+    recently_mastered: list[ConceptRef]

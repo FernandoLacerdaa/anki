@@ -11,11 +11,23 @@ def test_ready_checks_actual_db_connectivity(client):
 
 
 def test_dashboard_page_served(client):
+    """The progress page reads per-subject data only. It used to draw one graph of every concept
+    across every subject (/dashboard/graph), which those endpoints no longer exist to serve."""
     response = client.get("/dashboard")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert "/api/v1/dashboard/summary" in response.text
-    assert "/api/v1/dashboard/graph" in response.text
+    assert "/study-spaces" in response.text
+    assert "/progress" in response.text
+    assert "/achievements" in response.text
+    assert "dashboard/graph" not in response.text
+    # Revalidated on every load: a stale cached copy once hid a fix to this page.
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_the_global_concept_graph_is_gone(client):
+    """No endpoint may return every concept across every subject as one graph (NEW_STRUCTURE §22)."""
+    assert client.get("/api/v1/dashboard/graph").status_code == 404
+    assert client.get("/api/v1/dashboard/summary").status_code == 404
 
 
 def test_upload_document_persists_row_and_storage_object(client):

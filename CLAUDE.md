@@ -119,8 +119,20 @@ background when it drops below `opportunity_pool_min`. Two consequences worth re
 
 `pipeline/ingest.py` runs on a worker thread with its own DB session:
 fetch+parse → clean → chunk → extract concepts → dedup/merge via embeddings → insert into graph →
-knowledge expansion → generate opportunity pool → study-space metadata. Each stage is wrapped in
-`timed_stage` for structured timing logs.
+**concept budget** → study-space metadata → first insight → opportunity pool → knowledge expansion.
+Each stage is wrapped in `timed_stage` for structured timing logs.
+
+The **concept budget** (`pipeline/concept_budget.py`, `MAX_CONCEPTS_PER_SPACE`, default 40) keeps a
+space's most central concepts and deletes the rest. It must stay *right after* insertion: at that
+point only edges reference the new concepts, so deleting is clean; anywhere later, reviews, lessons
+and expansions would reference them. It deletes rather than flags because the orchestrator's candidate
+generation does not filter on `Concept.status`.
+
+There is no concept graph view. Progress is per Study Space — `GET /study-spaces/{id}/progress`
+returns three bucket counts that always sum to the concept count, plus capped lists (up next, needs
+review, recently learned). Both the phone's Progress tab and `/dashboard` render that. The old
+`/dashboard/graph` and `/dashboard/summary` endpoints drew every concept across every subject and
+are deleted; don't bring an account-wide graph back.
 
 ### Student model
 
@@ -169,6 +181,13 @@ and `pipeline.study_space.deletion`, because those run outside a FastAPI request
 thread needs the same treatment.
 
 ## Other things to know
+
+- **The game layer lives in `app/engagement/`** (streak, repair, daily goal, flame tier, XP/levels,
+  achievements) — outside `app/pipeline/`, and a test forbids pipeline modules from importing it: a
+  long streak is not evidence of understanding, so it must never influence what gets taught. The
+  streak and levels are pure functions of `ReviewLog`; only `users.daily_goal` and the `achievements`
+  table (earned + celebrated-yet) are stored. A "lesson" is a distinct content item per local day, so
+  repeated taps can't farm XP. The flame tier is decided server-side so all three clients agree.
 
 - **Single-user MVP, no auth.** `app/core/default_user.py` returns/creates `default@local`. The schema
   already supports multiple users.

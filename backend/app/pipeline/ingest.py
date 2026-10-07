@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import structlog
 
+from app.config import get_settings
 from app.core.concurrency import map_bounded
 from app.core.embeddings.factory import get_embedding_client
 from app.core.observability import timed_stage
@@ -11,6 +12,7 @@ from app.db.base import SessionLocal
 from app.db.models import Document, DocumentChunk
 from app.pipeline.chunking import chunk_pages
 from app.pipeline.cleaning import clean_pages
+from app.pipeline.concept_budget import apply_concept_budget
 from app.pipeline.extraction.concept_extractor import extract_from_chunk
 from app.pipeline.extraction.dedup import ConceptResolver
 from app.pipeline.generation.opportunities import generate_document_opportunities
@@ -102,6 +104,19 @@ async def _process_document_async(document_id: str) -> None:
                 touched_concept_ids.update(dict.fromkeys(concept_ids))
             db.commit()
             log_extract.info("extraction.concepts_touched", count=len(touched_concept_ids))
+
+        # Concept budget (see pipeline/concept_budget.py). It runs HERE, before metadata, the first
+        # lesson, opportunities and expansion, for two reasons: at this point nothing but edges
+        # refers to the new concepts, so discarding the peripheral ones leaves nothing dangling;
+        # and every later stage then works from the central set — the AI title is built from the
+        # concepts that matter, and no lesson is ever generated for one that is about to go.
+        with timed_stage("concept_budget", document_id=document_id) as log_budget:
+            kept = apply_concept_budget(
+                db, document.id, list(touched_concept_ids), get_settings().max_concepts_per_space
+            )
+            touched_concept_ids = dict.fromkeys(kept)
+            db.commit()
+            log_budget.info("concept_budget.kept", count=len(kept))
 
         # Study Space metadata (IMPROVEMENTS.md): one LLM call, stored permanently, so the library
         # can render this space's card (title/subject/difficulty) with zero further AI work. Runs

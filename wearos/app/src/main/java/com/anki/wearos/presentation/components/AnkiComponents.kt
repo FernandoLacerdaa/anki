@@ -1,6 +1,7 @@
 package com.anki.wearos.presentation.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.MaterialTheme
@@ -37,7 +40,12 @@ import com.anki.wearos.presentation.theme.AnkiSpacing
  * am I", and far more glanceable on a wrist than a percentage. Fully clamped, so a bad value can
  * never draw outside the track. */
 @Composable
-fun ProgressTrack(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp) {
+fun ProgressTrack(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 4.dp,
+    color: Color = AnkiPalette.violetSoft,
+) {
     val safe = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier
@@ -52,7 +60,7 @@ fun ProgressTrack(progress: Float, modifier: Modifier = Modifier, height: Dp = 4
                     .fillMaxWidth(safe)
                     .height(height)
                     .clip(AnkiShapes.badge)
-                    .background(AnkiPalette.violetSoft),
+                    .background(color),
             )
         }
     }
@@ -160,9 +168,10 @@ fun ErrorState(error: UserFacingError, onRetry: (() -> Unit)? = null) {
         if (onRetry != null && error.retryable) {
             Spacer(Modifier.height(AnkiSpacing.sectionGap))
             Chip(
-                label = { Text("Try again") },
+                label = { ButtonLabel("Try again") },
                 onClick = onRetry,
-                colors = ChipDefaults.secondaryChipColors(),
+                colors = AnkiChips.secondary(),
+                border = AnkiChips.secondaryBorder(),
                 shape = AnkiShapes.card,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -178,3 +187,49 @@ fun humanizeStrategy(raw: String): String =
     raw.replace('_', ' ')
         .trim()
         .replaceFirstChar { it.uppercase() }
+
+/**
+ * The app's two button styles, with every colour stated explicitly.
+ *
+ * Never use `ChipDefaults.secondaryChipColors()` here. It derives the label colour by looking the
+ * background up in the theme by value, and a palette collision once made every secondary label
+ * near-black on a near-black button (1.10:1 contrast — unreadable). Explicit colours cannot be
+ * silently re-resolved by a theme change.
+ */
+object AnkiChips {
+    /** The one accent action per screen. Dark label on violet: 5.95:1. */
+    @Composable
+    fun primary() = ChipDefaults.chipColors(
+        backgroundColor = MaterialTheme.colors.primary,
+        contentColor = MaterialTheme.colors.onPrimary,
+        secondaryContentColor = MaterialTheme.colors.onPrimary,
+        iconColor = MaterialTheme.colors.onPrimary,
+    )
+
+    /** Every other action. A light, clearly-bounded button with a white label: 11.5:1. */
+    @Composable
+    fun secondary() = ChipDefaults.chipColors(
+        backgroundColor = AnkiPalette.buttonSurface,
+        contentColor = AnkiPalette.buttonText,
+        secondaryContentColor = AnkiPalette.buttonText,
+        iconColor = AnkiPalette.buttonText,
+    )
+
+    /** The hairline that keeps a secondary button's edge visible on a dimmed or angled screen. */
+    @Composable
+    fun secondaryBorder() = ChipDefaults.chipBorder(
+        borderStroke = BorderStroke(1.dp, AnkiPalette.buttonBorder),
+    )
+}
+
+/** A button label. Medium weight and a touch larger than body text, because a label is read in a
+ * glance on a moving wrist — regular weight at small sizes is where legibility goes first. */
+@Composable
+fun ButtonLabel(text: String) {
+    Text(
+        text,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        maxLines = 1,
+    )
+}

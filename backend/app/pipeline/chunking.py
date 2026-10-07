@@ -1,9 +1,14 @@
 from dataclasses import dataclass
 
+from app.config import get_settings
 from app.pipeline.math_notation import contains_math, is_math_line
 from app.pipeline.parsing.base import ParsedPage
 
-_TARGET_WORDS_PER_CHUNK = 750  # ~500-1000 tokens
+
+def _target_words() -> int:
+    """Chunk size, from settings (CHUNK_TARGET_WORDS). Read per call rather than at import so a
+    test or a deployment can change it without reimporting the module."""
+    return get_settings().chunk_target_words
 
 
 @dataclass
@@ -51,15 +56,15 @@ def _split_into_units(page: ParsedPage) -> list[_Unit]:
     return units
 
 
-def _split_oversized_prose(unit: _Unit) -> list[_Unit]:
+def _split_oversized_prose(unit: _Unit, target_words: int) -> list[_Unit]:
     """A single prose line longer than a whole chunk (an unwrapped paragraph from a PDF text
     layer) is split on word boundaries. Math is never routed here."""
     words = " ".join(unit.lines).split()
-    if len(words) <= _TARGET_WORDS_PER_CHUNK:
+    if len(words) <= target_words:
         return [unit]
     return [
-        _Unit(lines=[" ".join(words[offset : offset + _TARGET_WORDS_PER_CHUNK])], page_number=unit.page_number, is_math=False)
-        for offset in range(0, len(words), _TARGET_WORDS_PER_CHUNK)
+        _Unit(lines=[" ".join(words[offset : offset + target_words])], page_number=unit.page_number, is_math=False)
+        for offset in range(0, len(words), target_words)
     ]
 
 
@@ -77,6 +82,7 @@ def chunk_pages(pages: list[ParsedPage]) -> list[Chunk]:
       math lines, even when that pushes the chunk past the target size. An oversized chunk costs
       tokens; a bisected derivation costs the meaning.
     """
+    target_words = _target_words()
     chunks: list[Chunk] = []
     buffer: list[_Unit] = []
 
@@ -97,9 +103,9 @@ def chunk_pages(pages: list[ParsedPage]) -> list[Chunk]:
 
     for page in pages:
         for unit in _split_into_units(page):
-            for piece in ([unit] if unit.is_math else _split_oversized_prose(unit)):
+            for piece in ([unit] if unit.is_math else _split_oversized_prose(unit, target_words)):
                 buffered_words = sum(u.word_count for u in buffer)
-                if buffer and buffered_words + piece.word_count > _TARGET_WORDS_PER_CHUNK:
+                if buffer and buffered_words + piece.word_count > target_words:
                     flush()
                 buffer.append(piece)
 

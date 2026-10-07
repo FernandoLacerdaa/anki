@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -15,3 +15,6 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Lessons per day that close the daily goal ring (1 Casual / 3 Regular / 5 Serious / 10 Intense).
+    # Engagement only — it never changes what is taught, only what counts as "done for today".
+    daily_goal: Mapped[int] = mapped_column(Integer, default=3, server_default="3")

@@ -3,344 +3,661 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Anki — Learning Dashboard</title>
+<title>Anki — Progress</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%238b7cf6%22/%3E%3C/svg%3E" />
 <style>
   /*
-   * Palette follows the dataviz skill's reference instance (references/palette.md):
-   * chart chrome/ink roles as documented, and the "blue" sequential ramp used ordinally
-   * for knowledge_state progression (unknown -> mastered), per its ordinal-ramp guidance
-   * (light-mode lightest step no lighter than step 250). NOT independently re-validated
-   * with scripts/validate_palette.js — Node.js isn't available in this environment, so this
-   * is a best-effort application of the documented values, not a script-checked palette.
-   * "forgotten" uses the status "critical" red (a regression, not a progression step).
+   * The same identity as the phone and watch apps: near-black ground, charcoal cards, one violet
+   * accent spent only where attention is deserved. Values mirror android/…/theme/Color.kt.
+   *
+   * This page used to draw every concept the student owned, across every subject, as one
+   * force-directed graph — 326 nodes for this library, unreadable on any screen, and the last view
+   * in the product that ignored the rule that each Study Space is an independent subject. It now
+   * shows progress per subject: three counts and three short lists, no graph.
    */
   :root {
-    --surface-1: #fcfcfb;
-    --page: #f9f9f7;
-    --text-primary: #0b0b0b;
-    --text-secondary: #52514e;
-    --text-muted: #898781;
-    --gridline: #e1e0d9;
-    --border: rgba(11, 11, 11, 0.10);
-    --status-good: #0ca30c;
-    --status-warning: #fab219;
-    --status-critical: #d03b3b;
-
-    /* ordinal blue ramp, unknown (lightest) -> mastered (darkest) */
-    --state-unknown: #cde2fb;
-    --state-seen: #86b6ef;
-    --state-recognized: #6da7ec;
-    --state-recallable: #5598e7;
-    --state-understood: #2a78d6;
-    --state-connected: #256abf;
-    --state-mastered: #104281;
-    --state-forgotten: var(--status-critical);
-    --state-recovered: var(--status-good);
+    --ink: #0a0a0b;
+    --surface: #161619;
+    --raised: #1f1f24;
+    --on-ink: #f4f4f6;
+    --muted: #9a9aa2;
+    --track: #2c2c33;
+    --hairline: rgba(255, 255, 255, 0.10);
+    --accent: #8b7cf6;
+    --violet-soft: #b9aef9;
+    --success: #6fcf8b;
+    --danger: #e06c75;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --surface-1: #1a1a19;
-      --page: #0d0d0d;
-      --text-primary: #ffffff;
-      --text-secondary: #c3c2b7;
-      --text-muted: #898781;
-      --gridline: #2c2c2a;
-      --border: rgba(255, 255, 255, 0.10);
-      --status-good: #0ca30c;
-      --status-warning: #fab219;
-      --status-critical: #e66767;
-
-      --state-unknown: #1c3252;
-      --state-seen: #234571;
-      --state-recognized: #2a5a91;
-      --state-recallable: #316fb1;
-      --state-understood: #3987e5;
-      --state-connected: #5c9eeb;
-      --state-mastered: #9ec5f4;
-      --state-forgotten: var(--status-critical);
-      --state-recovered: var(--status-good);
-    }
-  }
-
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: var(--page);
-    color: var(--text-primary);
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--ink);
+    color: var(--on-ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
-  header {
-    padding: 24px clamp(16px, 4vw, 40px);
-  }
-  header h1 { margin: 0 0 4px; font-size: 22px; }
-  header p { margin: 0; color: var(--text-secondary); font-size: 14px; }
-
   main {
-    padding: 0 clamp(16px, 4vw, 40px) 40px;
-    display: grid;
-    gap: 24px;
-    max-width: 1200px;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 40px 20px 64px;
   }
-
-  .card {
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 20px;
-  }
-  .card h2 {
-    margin: 0 0 16px;
-    font-size: 15px;
-    color: var(--text-secondary);
-    font-weight: 600;
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin: 0 0 6px;
   }
-
-  .stat-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 16px;
+  a.eyebrow { text-decoration: none; display: inline-block; }
+  a.eyebrow:hover { color: var(--on-ink); }
+  h1 {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    margin: 0 0 28px;
   }
-  .stat-tile { padding: 4px 0; }
-  .stat-tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: normal; }
-  .stat-tile .label { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
-  .stat-tile .sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .card {
+    background: var(--surface);
+    border-radius: 18px;
+    padding: 16px 18px;
+  }
+  /* minmax(0, 1fr), not the default auto: a grid track sized to its content lets one long
+     no-wrap title push its card past the edge of the screen instead of truncating it. */
+  .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  a.card { display: block; color: inherit; text-decoration: none; transition: background 120ms ease; }
+  a.card:hover, a.card:focus-visible { background: var(--raised); outline: none; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .title {
+    font-size: 16px;
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pct { font-size: 16px; font-weight: 500; color: var(--violet-soft); font-variant-numeric: tabular-nums; }
+  .pct.zero { color: var(--muted); }
+  .meta { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .track { height: 5px; border-radius: 6px; background: var(--track); margin-top: 10px; overflow: hidden; }
+  .fill { height: 100%; border-radius: 6px; background: var(--violet-soft); }
 
-  .status-pill {
-    display: inline-flex;
+  .hero-pct {
+    font-size: 44px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .counts { display: flex; gap: 28px; margin-top: 18px; flex-wrap: wrap; }
+  .count b { display: block; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .count span { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 6px; display: inline-block; flex: none; }
+
+  section { margin-top: 28px; }
+  .section-label {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px;
+  }
+  ol, ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    padding: 3px 10px;
-    border-radius: 999px;
-    background: var(--page);
-    border: 1px solid var(--border);
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--hairline);
+    min-width: 0;
   }
-  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  li:last-child { border-bottom: 0; }
+  li .n { font-size: 12.5px; color: var(--muted); width: 14px; font-variant-numeric: tabular-nums; }
+  li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .message { text-align: center; padding: 64px 16px; color: var(--muted); }
+  .message strong { display: block; color: var(--on-ink); font-size: 17px; font-weight: 500; margin-bottom: 6px; }
+  .skeleton { background: var(--raised); border-radius: 10px; height: 14px; }
 
-  .graph-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
-  @media (max-width: 800px) { .graph-layout { grid-template-columns: 1fr; } }
+  /* The game layer: a flame that evolves with the streak, a daily goal ring, a level that only goes
+     up, and achievements. Colour is reserved for what has been earned — anything not yet earned is
+     grey, so colour on this page always means "you did this". */
+  :root {
+    --out: #3a3a42; --out-core: #2c2c33;
+    --ember: #ff8a3d; --ember-core: #ffd29a;
+    --blaze: #8b7cf6; --blaze-core: #d6cffd;
+    --gold: #f2c14e; --gold-core: #fff1c4;
+    --legend: #5ee6c4; --legend-core: #d9fff4;
+    --bronze: #d08c5b; --silver: #c9ccd6;
+  }
+  .streak-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .streak-hero { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .streak-num { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .streak-num.zero { color: var(--muted); }
+  .flame { flex: none; transform-origin: 50% 90%; }
+  .flame .o { fill: var(--out); } .flame .i { fill: var(--out-core); }
+  .flame.ember .o { fill: var(--ember); } .flame.ember .i { fill: var(--ember-core); }
+  .flame.blaze .o { fill: var(--blaze); } .flame.blaze .i { fill: var(--blaze-core); }
+  .flame.gold .o { fill: var(--gold); } .flame.gold .i { fill: var(--gold-core); }
+  .flame.legend .o { fill: var(--legend); } .flame.legend .i { fill: var(--legend-core); }
+  .flame.ember { filter: drop-shadow(0 0 10px rgba(255, 138, 61, 0.45)); }
+  .flame.blaze { filter: drop-shadow(0 0 10px rgba(139, 124, 246, 0.5)); }
+  .flame.gold { filter: drop-shadow(0 0 12px rgba(242, 193, 78, 0.5)); }
+  .flame.legend { filter: drop-shadow(0 0 14px rgba(94, 230, 196, 0.55)); }
+  .flame.lit { animation: flicker 3.2s ease-in-out infinite; }
+  @keyframes flicker { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05, 0.96); } }
+  .tier { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .tier b { font-weight: 500; }
 
-  #graph-svg { width: 100%; height: 460px; background: var(--page); border-radius: 8px; }
-  .graph-node circle { cursor: pointer; stroke: var(--surface-1); stroke-width: 2px; }
-  .graph-node text { font-size: 10px; fill: var(--text-secondary); pointer-events: none; }
-  .graph-edge { stroke: var(--gridline); stroke-width: 1.5px; }
+  .goal { display: flex; flex-direction: column; align-items: center; flex: none; }
+  .ring { position: relative; width: 64px; height: 64px; }
+  .ring svg { transform: rotate(-90deg); display: block; }
+  .ring-bg { stroke: var(--track); }
+  .ring-fg { stroke: var(--violet-soft); stroke-linecap: round; transition: stroke-dashoffset 600ms ease; }
+  .ring-fg.met { stroke: var(--success); }
+  .ring-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .goal-chip { background: none; border: 0; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; padding: 4px 2px 0; }
+  .goal-chip:hover, .goal-chip:focus-visible { color: var(--on-ink); outline: none; }
+  .goal-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+  .goal-picker[hidden] { display: none; }
+  .goal-picker button { background: var(--raised); color: var(--on-ink); border: 0; border-radius: 10px; padding: 8px 4px; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .goal-picker button b { display: block; font-size: 16px; font-weight: 600; }
+  .goal-picker button.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
-  .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 12px; font-size: 12px; color: var(--text-secondary); }
-  .legend-item { display: flex; align-items: center; gap: 6px; }
-  .legend-swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  /* Named .today-line, not .today: a grid cell for the current day also gets the class "today",
+     and sharing the name gave that cell this line's top margin — it sat lower than its row. */
+  .today-line { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin: 14px 0 0; }
+  .repair { background: rgba(255, 138, 61, 0.10); border-radius: 12px; padding: 12px 14px; margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+  .repair strong { display: block; font-weight: 600; color: var(--ember); margin-bottom: 2px; font-size: 14px; }
+  .repair .fill, .fill.ember { background: var(--ember); }
+  .fill.blaze { background: var(--blaze); } .fill.gold { background: var(--gold); } .fill.legend { background: var(--legend); }
+  .fill.out { background: var(--muted); }
+  .milestone { margin: 18px 0 20px; }
+  .milestone .row { font-size: 12.5px; color: var(--muted); }
 
-  #detail-panel { font-size: 13px; color: var(--text-secondary); }
-  #detail-panel .empty { color: var(--text-muted); }
-  #detail-panel h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 15px; }
-  #detail-panel dl { margin: 0; }
-  #detail-panel dt { color: var(--text-muted); margin-top: 8px; }
-  #detail-panel dd { margin: 0; color: var(--text-primary); }
+  .strip { display: grid; grid-template-columns: repeat(7, 18px); gap: 5px; margin-top: 8px; }
+  .cell { width: 18px; height: 18px; border-radius: 5px; }
+  .cell.studied-1 { background: rgba(185, 174, 249, 0.45); }
+  .cell.studied-2 { background: rgba(185, 174, 249, 0.72); }
+  .cell.studied-3 { background: var(--violet-soft); }
+  .cell.rested { box-shadow: inset 0 0 0 1.5px rgba(185, 174, 249, 0.55); }
+  .cell.repaired { box-shadow: inset 0 0 0 1.5px rgba(255, 138, 61, 0.75); }
+  .cell.today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .cell.missed { background: rgba(44, 44, 51, 0.55); }
+  .cell.before { background: rgba(31, 31, 36, 0.5); }
+  .streak-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; font-size: 12.5px; color: var(--muted); gap: 12px; flex-wrap: wrap; }
+  .pips { display: inline-flex; gap: 4px; margin-right: 8px; vertical-align: middle; }
+  .pip { width: 9px; height: 9px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--track); }
+  .pip.held { background: var(--violet-soft); box-shadow: none; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gridline); }
-  th { color: var(--text-muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
-  td.num { font-variant-numeric: tabular-nums; }
+  .level-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .level-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .level-num { width: 38px; height: 38px; border-radius: 12px; background: rgba(139, 124, 246, 0.16); color: var(--violet-soft); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; }
+  .xp { font-size: 14px; font-weight: 500; color: var(--violet-soft); font-variant-numeric: tabular-nums; }
 
-  .empty-state { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
+  .section-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .section-head .meta { margin: 0 0 10px; }
+  .badges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; }
+  .badge { text-align: center; min-width: 0; }
+  .medal { width: 50px; height: 50px; border-radius: 50%; margin: 0 auto 8px; display: flex; align-items: center; justify-content: center; background: var(--raised); color: var(--muted); }
+  .medal svg { width: 22px; height: 22px; }
+  .medal.locked { opacity: 0.5; }
+  .medal.bronze { background: rgba(208, 140, 91, 0.16); box-shadow: inset 0 0 0 1.5px var(--bronze); color: var(--bronze); }
+  .medal.silver { background: rgba(201, 204, 214, 0.14); box-shadow: inset 0 0 0 1.5px var(--silver); color: var(--silver); }
+  .medal.gold { background: rgba(242, 193, 78, 0.16); box-shadow: inset 0 0 0 1.5px var(--gold); color: var(--gold); }
+  .badge .t { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge.locked .t { color: var(--muted); }
+  .badge .d { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+  .mini { height: 3px; border-radius: 3px; background: var(--track); margin: 6px auto 0; width: 56%; overflow: hidden; }
+  .mini i { display: block; height: 100%; background: var(--muted); }
+  .show-all { display: block; margin: 16px auto 0; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .show-all:hover { color: var(--on-ink); }
 
-  details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-top: 8px; }
+  /* The moment an achievement is earned. Celebration is proportional: a burst and a pop, once, then
+     out of the way — and nothing moves at all for anyone who has asked for reduced motion. */
+  .celebrate { position: fixed; inset: 0; background: rgba(10, 10, 11, 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .celebrate-card { position: relative; overflow: hidden; background: var(--surface); border-radius: 22px; padding: 34px 24px 22px; width: min(320px, 100%); text-align: center; animation: rise 450ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+  .celebrate-card .medal { width: 88px; height: 88px; margin-bottom: 18px; animation: pop 700ms 100ms both cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+  .celebrate-card .medal svg { width: 40px; height: 40px; }
+  .celebrate-card h2 { font-size: 21px; font-weight: 600; margin: 4px 0 4px; }
+  .celebrate-card button { margin-top: 22px; width: 100%; background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
+  .spark { position: absolute; left: 50%; top: 78px; width: 6px; height: 6px; border-radius: 2px; transform: translate(-50%, -50%) rotate(var(--a)) translate(0); animation: burst 900ms 150ms ease-out forwards; opacity: 0; }
+  @keyframes burst { 0% { opacity: 1; } 100% { transform: translate(-50%, -50%) rotate(var(--a)) translate(118px); opacity: 0; } }
+  @keyframes pop { 0% { transform: scale(0.3); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+  @keyframes rise { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .flame.lit, .celebrate-card, .celebrate-card .medal { animation: none; }
+    .spark { display: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Learning Dashboard</h1>
-  <p>Not streaks. Not points. Your actual mental map — mastery, gaps, and connections you've discovered.</p>
-</header>
-
-<main>
-  <section class="card">
-    <h2>Overview</h2>
-    <div class="stat-grid" id="stat-grid"></div>
-  </section>
-
-  <section class="card">
-    <h2>Knowledge Graph — your mental map</h2>
-    <div class="graph-layout">
-      <div>
-        <svg id="graph-svg"></svg>
-        <div class="legend" id="graph-legend"></div>
-        <details>
-          <summary>Table view</summary>
-          <table id="graph-table"><thead><tr><th>Concept</th><th>Knowledge state</th><th>Mastery</th></tr></thead><tbody></tbody></table>
-        </details>
-      </div>
-      <div class="card" id="detail-panel" style="margin:0;">
-        <div class="empty">Click a concept to see its details.</div>
-      </div>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Knowledge gaps</h2>
-    <p class="empty-state" id="gaps-empty" style="display:none;">No knowledge gaps detected — prerequisites look solid.</p>
-    <table id="gaps-table"><thead><tr><th>Concept</th><th>Weak prerequisite</th><th>Prerequisite mastery</th></tr></thead><tbody></tbody></table>
-  </section>
-
-  <section class="card">
-    <h2>Recently mastered</h2>
-    <p class="empty-state" id="mastered-empty" style="display:none;">Nothing mastered yet — keep going.</p>
-    <table id="mastered-table"><thead><tr><th>Concept</th><th>Mastery</th></tr></thead><tbody></tbody></table>
-  </section>
-</main>
+<main id="app" aria-live="polite"></main>
 
 <script>
-const STATE_COLORS = {
-  unknown: 'var(--state-unknown)',
-  seen: 'var(--state-seen)',
-  recognized: 'var(--state-recognized)',
-  recallable: 'var(--state-recallable)',
-  understood: 'var(--state-understood)',
-  connected: 'var(--state-connected)',
-  mastered: 'var(--state-mastered)',
-  forgotten: 'var(--state-forgotten)',
-  recovered: 'var(--state-recovered)',
-};
-const STATE_ORDER = ['unknown', 'seen', 'recognized', 'recallable', 'understood', 'connected', 'mastered', 'forgotten', 'recovered'];
+/*
+ * Two views on one page — every subject, or one subject — routed by the URL hash so the browser's
+ * back button and a pasted link both work (#subject/<id>). Each view reads exactly one endpoint,
+ * scoped to the subject it shows: nothing here can mix two Study Spaces.
+ */
+(function () {
+  "use strict";
+  var app = document.getElementById("app");
+  var API = "/api/v1";
 
-async function fetchJSON(path) {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(`${path} -> ${response.status}`);
-  return response.json();
-}
-
-function resolveColor(cssVar) {
-  return getComputedStyle(document.documentElement).getPropertyValue(cssVar.slice(4, -1)).trim() || '#888';
-}
-
-function renderStats(summary) {
-  const tiles = [
-    { value: summary.concepts_total, label: 'Concepts tracked' },
-    { value: summary.mastery_avg.toFixed(2), label: 'Average mastery' },
-    { value: summary.transfer_ability_avg.toFixed(2), label: 'Average transfer ability' },
-    { value: summary.curiosity_avg.toFixed(2), label: 'Average curiosity' },
-    { value: summary.connections_discovered_total, label: 'Connections discovered', sub: `${summary.connections_pending} pending · ${summary.connections_approved} approved` },
-    { value: summary.misconceptions_open, label: 'Misconceptions open', sub: `${summary.misconceptions_resolved} resolved` },
-  ];
-  const grid = document.getElementById('stat-grid');
-  grid.innerHTML = tiles.map(t => `
-    <div class="stat-tile">
-      <div class="value">${t.value}</div>
-      <div class="label">${t.label}</div>
-      ${t.sub ? `<div class="sub">${t.sub}</div>` : ''}
-    </div>`).join('');
-}
-
-function renderGaps(gaps) {
-  document.getElementById('gaps-empty').style.display = gaps.length ? 'none' : 'block';
-  document.querySelector('#gaps-table tbody').innerHTML = gaps.map(g => `
-    <tr><td>${g.concept_name}</td><td>${g.prerequisite_name}</td><td class="num">${g.prerequisite_mastery.toFixed(2)}</td></tr>
-  `).join('');
-}
-
-function renderMastered(items) {
-  document.getElementById('mastered-empty').style.display = items.length ? 'none' : 'block';
-  document.querySelector('#mastered-table tbody').innerHTML = items.map(m => `
-    <tr><td>${m.concept_name}</td><td class="num">${m.mastery.toFixed(2)}</td></tr>
-  `).join('');
-}
-
-function showDetail(node, edges, nodesById) {
-  const related = edges
-    .filter(e => e.from_id === node.id || e.to_id === node.id)
-    .map(e => {
-      const otherId = e.from_id === node.id ? e.to_id : e.from_id;
-      const other = nodesById[otherId];
-      return other ? `${other.name} (${e.relation_type})` : null;
-    })
-    .filter(Boolean);
-
-  document.getElementById('detail-panel').innerHTML = `
-    <h3>${node.name}</h3>
-    <dl>
-      <dt>Knowledge state</dt><dd>${node.knowledge_state}</dd>
-      <dt>Mastery</dt><dd>${node.mastery.toFixed(2)}</dd>
-      <dt>Related concepts</dt><dd>${related.length ? related.join(', ') : 'none yet'}</dd>
-    </dl>`;
-}
-
-function renderGraph(graph) {
-  const svg = document.getElementById('graph-svg');
-  const width = svg.clientWidth || 600;
-  const height = 460;
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-
-  const nodesById = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
-  const cx = width / 2, cy = height / 2, radius = Math.min(width, height) / 2 - 50;
-  const positions = {};
-  graph.nodes.forEach((n, i) => {
-    const angle = (2 * Math.PI * i) / Math.max(graph.nodes.length, 1);
-    positions[n.id] = { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
-  });
-
-  const svgns = 'http://www.w3.org/2000/svg';
-  svg.innerHTML = '';
-
-  graph.edges.forEach(e => {
-    const a = positions[e.from_id], b = positions[e.to_id];
-    if (!a || !b) return;
-    const line = document.createElementNS(svgns, 'line');
-    line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
-    line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
-    line.setAttribute('class', 'graph-edge');
-    svg.appendChild(line);
-  });
-
-  graph.nodes.forEach(n => {
-    const pos = positions[n.id];
-    const g = document.createElementNS(svgns, 'g');
-    g.setAttribute('class', 'graph-node');
-    g.setAttribute('transform', `translate(${pos.x},${pos.y})`);
-
-    const circle = document.createElementNS(svgns, 'circle');
-    const radiusForNode = 6 + n.mastery * 10;
-    circle.setAttribute('r', radiusForNode);
-    circle.setAttribute('fill', resolveColor(STATE_COLORS[n.knowledge_state] || STATE_COLORS.unknown));
-    g.appendChild(circle);
-
-    const label = document.createElementNS(svgns, 'text');
-    label.setAttribute('x', radiusForNode + 4);
-    label.setAttribute('y', 4);
-    label.textContent = n.name;
-    g.appendChild(label);
-
-    g.addEventListener('click', () => showDetail(n, graph.edges, nodesById));
-    svg.appendChild(g);
-  });
-
-  document.getElementById('graph-legend').innerHTML = STATE_ORDER.map(state => `
-    <div class="legend-item">
-      <span class="legend-swatch" style="background:${resolveColor(STATE_COLORS[state])}"></span>
-      ${state}
-    </div>`).join('');
-
-  document.querySelector('#graph-table tbody').innerHTML = graph.nodes.map(n => `
-    <tr><td>${n.name}</td><td>${n.knowledge_state}</td><td class="num">${n.mastery.toFixed(2)}</td></tr>
-  `).join('');
-}
-
-async function init() {
-  try {
-    const [summary, graph] = await Promise.all([
-      fetchJSON('/api/v1/dashboard/summary'),
-      fetchJSON('/api/v1/dashboard/graph'),
-    ]);
-    renderStats(summary);
-    renderGaps(summary.knowledge_gaps);
-    renderMastered(summary.recently_mastered);
-    renderGraph(graph);
-  } catch (err) {
-    document.querySelector('main').innerHTML = `<p style="color:var(--status-critical)">Failed to load dashboard data: ${err.message}</p>`;
+  // Every string from the server is inserted via textContent, never innerHTML — concept names come
+  // from the LLM reading a user's PDF, which makes them untrusted input.
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === "text") node.textContent = attrs[k];
+      else if (k === "class") node.className = attrs[k];
+      else node.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
   }
-}
 
-init();
+  function pct(v) { return Math.round(Math.max(0, Math.min(1, v || 0)) * 100) + "%"; }
+
+  function track(v) {
+    var fill = el("div", { class: "fill" });
+    fill.style.width = pct(v);
+    return el("div", { class: "track", role: "progressbar", "aria-valuenow": Math.round((v || 0) * 100), "aria-valuemin": "0", "aria-valuemax": "100" }, [fill]);
+  }
+
+  function getJSON(path) {
+    return fetch(API + path).then(function (r) {
+      return r.text().then(function (t) {
+        var body = null;
+        try { body = t ? JSON.parse(t) : null; } catch (e) { body = null; }
+        if (!r.ok) throw new Error(body && body.detail ? body.detail : "HTTP " + r.status);
+        return body;
+      });
+    });
+  }
+
+  function render(nodes) {
+    app.replaceChildren.apply(app, nodes);
+  }
+
+  function header(title, back) {
+    var eyebrow = back
+      ? el("a", { class: "eyebrow", href: "#", text: "‹  Progress" })
+      : el("p", { class: "eyebrow", text: "Anki" });
+    return [eyebrow, el("h1", { text: title })];
+  }
+
+  function loading(title, back) {
+    var cards = [0, 1, 2].map(function () {
+      var s1 = el("div", { class: "skeleton" }); s1.style.width = "65%";
+      var s2 = el("div", { class: "skeleton" }); s2.style.cssText = "height:5px;margin-top:14px";
+      return el("div", { class: "card" }, [s1, s2]);
+    });
+    render(header(title, back).concat([el("div", { class: "list" }, cards)]));
+  }
+
+  function failed(title, back, err) {
+    render(header(title, back).concat([
+      el("div", { class: "message" }, [
+        el("strong", { text: "Can't load your progress" }),
+        el("span", { text: "Check that the backend is running. (" + err.message + ")" }),
+      ]),
+    ]));
+  }
+
+  // --- The game layer --------------------------------------------------------------------------
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var FLAME_OUTER = "M12 1.6C12.4 4.6 14.2 6.4 16 8.3C18 10.4 19.6 12.6 19.6 15.4C19.6 19.6 16.2 22.4 12 22.4C7.8 22.4 4.4 19.6 4.4 15.4C4.4 12.9 5.6 10.8 7.4 9.4C7.4 11.2 8.3 12.6 9.6 13.2C9.2 9.2 10.4 5 12 1.6Z";
+  var FLAME_INNER = "M12 12.2C13.2 13.6 14.6 14.8 14.6 16.8C14.6 18.6 13.4 19.8 12 19.8C10.6 19.8 9.4 18.6 9.4 16.8C9.4 15.6 10.1 14.6 10.9 14C11 15 11.5 15.7 12.1 15.9C11.9 14.6 11.9 13.3 12 12.2Z";
+  var SPARK = "M12 2.5l2.4 7.1 7.1 2.4-7.1 2.4-2.4 7.1-2.4-7.1-7.1-2.4 7.1-2.4z";
+  var TIER_NAME = { ember: "Ember", blaze: "Blaze", gold: "Gold", legend: "Legend" };
+  var GOALS = [[1, "Casual"], [3, "Regular"], [5, "Serious"], [10, "Intense"]];
+
+  function svg(tag, attrs, children) {
+    var node = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    (children || []).forEach(function (c) { node.appendChild(c); });
+    return node;
+  }
+
+  function send(method, path, body) {
+    return fetch(API + path, {
+      method: method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); });
+  }
+
+  // The flame's tier is decided by the server (ember 1+, blaze 7+, gold 30+, legend 100+), so every
+  // client draws the same flame for the same streak.
+  function flame(tier, size) {
+    return svg("svg", { viewBox: "0 0 24 24", width: size, height: size, "aria-hidden": "true",
+      class: "flame " + tier + (tier !== "out" ? " lit" : "") }, [
+      svg("path", { d: FLAME_OUTER, class: "o" }), svg("path", { d: FLAME_INNER, class: "i" }),
+    ]);
+  }
+
+  function glyph(category) {
+    if (category === "streak") return svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, [svg("path", { d: FLAME_OUTER, fill: "currentColor" })]);
+    if (category === "learning") return svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, [svg("path", { d: SPARK, fill: "currentColor" })]);
+    return svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, [
+      svg("path", { d: "M5 12.5l4.5 4.5L19 7.5", fill: "none", stroke: "currentColor", "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round" }),
+    ]);
+  }
+
+  function medal(a) {
+    return el("div", { class: "medal " + (a.unlocked ? a.tier : "locked") }, [glyph(a.category)]);
+  }
+
+  function untilMidnight() {
+    var now = new Date(), end = new Date(now);
+    end.setHours(24, 0, 0, 0);
+    var mins = Math.max(1, Math.round((end - now) / 60000));
+    return mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + "m";
+  }
+
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  // The daily goal ring. A ring nearly closed pulls harder than a counter (the goal-gradient effect),
+  // and it is deliberately separate from the streak: one lesson keeps the streak, the goal is extra.
+  function goalRing(s) {
+    var r = 26, c = 2 * Math.PI * r, p = Math.min(1, s.today_lessons / s.daily_goal);
+    var fg = svg("circle", { cx: 32, cy: 32, r: r, fill: "none", "stroke-width": 6,
+      class: "ring-fg" + (s.goal_met_today ? " met" : ""), "stroke-dasharray": c.toFixed(2), "stroke-dashoffset": (c * (1 - p)).toFixed(2) });
+    if (p === 0) fg.style.opacity = "0"; // a round cap would otherwise draw a dot on an empty ring
+    return el("div", { class: "ring", role: "img", "aria-label": s.today_lessons + " of " + s.daily_goal + " lessons today" }, [
+      svg("svg", { width: 64, height: 64, viewBox: "0 0 64 64" }, [
+        svg("circle", { cx: 32, cy: 32, r: r, fill: "none", "stroke-width": 6, class: "ring-bg" }), fg,
+      ]),
+      el("div", { class: "ring-label", text: Math.min(s.today_lessons, 99) + "/" + s.daily_goal }),
+    ]);
+  }
+
+  function goalPicker(s) {
+    return el("div", { class: "goal-picker", hidden: "" }, GOALS.map(function (g) {
+      var b = el("button", { type: "button", class: g[0] === s.daily_goal ? "on" : "" }, [
+        el("b", { text: String(g[0]) }), document.createTextNode(g[1]),
+      ]);
+      b.addEventListener("click", function () {
+        send("PUT", "/streak/goal", { daily_goal: g[0] }).then(overview).catch(function () {});
+      });
+      return b;
+    }));
+  }
+
+  // What today means, in one line. Loss-framed only while there is still something to save, and the
+  // countdown appears only in the evening, when it's actually useful — not as background pressure.
+  function todayLine(s) {
+    var color, text;
+    if (s.goal_met_today) { color = "var(--success)"; text = "Daily goal complete · streak safe"; }
+    else if (s.studied_today) { color = "var(--success)"; text = "Streak safe · " + plural(s.daily_goal - s.today_lessons, "more lesson") + " to close your ring"; }
+    else if (s.current > 0) {
+      color = "var(--ember)";
+      text = "Learn one thing today to keep your " + s.current + "-day streak" + (new Date().getHours() >= 18 ? " · " + untilMidnight() + " left" : "");
+    } else { color = "var(--muted)"; text = "Learn one thing on your watch to start a streak"; }
+    var dot = el("span", { class: "dot" }); dot.style.background = color;
+    return el("div", { class: "today-line" }, [dot, document.createTextNode(text)]);
+  }
+
+  // The churn moment: yesterday broke the streak. Instead of a quiet zero, an offer to earn it back.
+  function repairBanner(r) {
+    var fill = el("div", { class: "fill" }); fill.style.width = pct(r.done / r.needed);
+    return el("div", { class: "repair" }, [
+      el("strong", { text: "Win back your " + r.at_stake + "-day streak" }),
+      el("span", { text: "You missed yesterday. Do " + r.needed + " lessons today to restore it · " + untilMidnight() + " left" }),
+      el("div", { class: "track" }, [fill]),
+      el("div", { class: "meta", text: r.done + " of " + r.needed + " lessons" }),
+    ]);
+  }
+
+  function streakCard(s) {
+    var tierLabel = el("div", { class: "tier", text: "day streak" });
+    if (s.flame !== "out") {
+      var tierName = el("b", { text: TIER_NAME[s.flame] + " flame" });
+      tierName.style.color = "var(--" + s.flame + ")";
+      tierLabel.append(" · ", tierName);
+    }
+
+    var picker = goalPicker(s);
+    var chip = el("button", { type: "button", class: "goal-chip", "aria-expanded": "false", text: s.daily_goal_label + " goal ▾" });
+    chip.addEventListener("click", function () {
+      var open = picker.hasAttribute("hidden");
+      if (open) picker.removeAttribute("hidden"); else picker.setAttribute("hidden", "");
+      chip.setAttribute("aria-expanded", String(open));
+    });
+
+    var top = el("div", { class: "streak-top" }, [
+      el("div", { class: "streak-hero" }, [
+        flame(s.flame, 46),
+        el("div", null, [
+          el("div", { class: "streak-num" + (s.current > 0 ? "" : " zero"), text: String(s.current) }),
+          tierLabel,
+        ]),
+      ]),
+      el("div", { class: "goal" }, [goalRing(s), chip]),
+    ]);
+
+    // Progress toward the next milestone, from the last one — a bar that is always partly full.
+    var milestone = null;
+    if (s.next_milestone) {
+      var lo = s.last_milestone || 0;
+      var fill = el("div", { class: "fill " + s.flame }); fill.style.width = pct((s.current - lo) / (s.next_milestone - lo));
+      milestone = el("div", { class: "milestone" }, [
+        el("div", { class: "row" }, [
+          el("span", { text: "Next milestone · " + s.next_milestone + " days" }),
+          el("span", { text: plural(s.next_milestone - s.current, "day") + " to go" }),
+        ]),
+        el("div", { class: "track" }, [fill]),
+      ]);
+    }
+
+    var cells = s.days.map(function (d) {
+      var cls = d.state;
+      if (d.state === "studied") cls = "studied-" + (d.count >= 6 ? 3 : d.count >= 3 ? 2 : 1);
+      return el("div", { class: "cell " + cls, title: d.date + " · " + d.state + (d.count ? " · " + plural(d.count, "lesson") : "") });
+    });
+
+    var pips = el("span", { class: "pips" }, Array.apply(null, Array(s.max_rest_days)).map(function (_, i) {
+      return el("span", { class: "pip" + (i < s.rest_days ? " held" : "") });
+    }));
+    var restText = s.rest_days >= s.max_rest_days
+      ? "Rest days · " + s.rest_days + " of " + s.max_rest_days
+      : "Rest days · next in " + s.next_rest_day_in;
+    var foot = el("div", { class: "streak-foot" }, [
+      el("span", null, [pips, document.createTextNode(restText)]),
+      s.longest > 0 ? el("span", { text: "Best · " + plural(s.longest, "day") }) : null,
+    ]);
+
+    return el("div", { class: "card" }, [
+      top, picker,
+      s.repair ? repairBanner(s.repair) : todayLine(s),
+      milestone || el("div", { class: "milestone" }),
+      el("p", { class: "section-label", text: "Last 5 weeks" }), el("div", { class: "strip" }, cells),
+      foot,
+    ]);
+  }
+
+  // XP only ever goes up: the counterweight to a streak that can be lost.
+  function levelCard(lv) {
+    return el("div", { class: "card" }, [
+      el("div", { class: "level-top" }, [
+        el("div", { class: "level-id" }, [
+          el("div", { class: "level-num", text: String(lv.level) }),
+          el("div", null, [el("div", { class: "title", text: lv.title }), el("div", { class: "meta", text: "Level " + lv.level })]),
+        ]),
+        el("span", { class: "xp", text: lv.xp + " XP" }),
+      ]),
+      track(lv.progress),
+      el("div", { class: "meta", text: lv.xp_to_next + " XP to level " + (lv.level + 1) + " · 10 XP per lesson" }),
+    ]);
+  }
+
+  // Earned first, then the locked ones closest to being earned: the nearest goal is the most useful
+  // thing to show next to what's already done.
+  function achievementsSection(data) {
+    var sorted = data.achievements.slice().sort(function (a, b) {
+      if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+      return a.unlocked ? 0 : b.progress - a.progress;
+    });
+    var grid = el("div", { class: "badges" });
+    function fill(list) {
+      grid.replaceChildren.apply(grid, list.map(function (a) {
+        var mini = null;
+        if (!a.unlocked && a.threshold > 1 && a.progress > 0) {
+          var bar = el("i"); bar.style.width = pct(a.progress);
+          mini = el("div", { class: "mini", title: a.value + " / " + a.threshold }, [bar]);
+        }
+        return el("div", { class: "badge" + (a.unlocked ? "" : " locked"), title: a.description }, [
+          medal(a), el("div", { class: "t", text: a.title }), el("div", { class: "d", text: a.description }), mini,
+        ]);
+      }));
+    }
+    fill(sorted.slice(0, 6));
+    var more = null;
+    if (sorted.length > 6) {
+      more = el("button", { type: "button", class: "show-all", text: "Show all " + sorted.length });
+      more.addEventListener("click", function () { fill(sorted); more.remove(); });
+    }
+    return el("section", null, [
+      el("div", { class: "section-head" }, [
+        el("p", { class: "section-label", text: "Achievements" }),
+        el("span", { class: "meta", text: data.unlocked_count + " of " + data.total }),
+      ]),
+      el("div", { class: "card" }, [grid, more]),
+    ]);
+  }
+
+  // One achievement at a time, at the moment it's first seen; marked seen only after the last one
+  // is dismissed, so closing the tab mid-way means seeing them again rather than missing them.
+  function celebrate(queue) {
+    if (!queue.length) { send("POST", "/achievements/seen").catch(function () {}); return; }
+    var a = queue[0];
+    var colors = { bronze: "var(--bronze)", silver: "var(--silver)", gold: "var(--gold)" };
+    var sparks = [];
+    for (var i = 0; i < 14; i++) {
+      var sp = el("span", { class: "spark" });
+      sp.style.setProperty("--a", (i * 360 / 14) + "deg");
+      sp.style.background = i % 2 ? colors[a.tier] : "var(--violet-soft)";
+      sparks.push(sp);
+    }
+    var ok = el("button", { type: "button", text: queue.length > 1 ? "Next" : "Nice" });
+    var overlay = el("div", { class: "celebrate", role: "dialog", "aria-modal": "true", "aria-label": "Achievement unlocked" }, [
+      el("div", { class: "celebrate-card" }, sparks.concat([
+        medal(a),
+        el("p", { class: "section-label", text: "Achievement unlocked" }),
+        el("h2", { text: a.title }),
+        el("div", { class: "meta", text: a.description }),
+        ok,
+      ])),
+    ]);
+    ok.addEventListener("click", function () { overlay.remove(); celebrate(queue.slice(1)); });
+    document.body.appendChild(overlay);
+    ok.focus();
+  }
+
+  // --- Every subject ----------------------------------------------------------------------------
+  function overview() {
+    loading("Progress", false);
+    // The browser's own zone, so days end at the student's midnight rather than the server's.
+    var tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    var streakReq = getJSON("/streak?tz=" + tz).catch(function () { return null; });
+    var achievementsReq = getJSON("/achievements?tz=" + tz).catch(function () { return null; });
+    Promise.all([getJSON("/study-spaces"), streakReq, achievementsReq]).then(function (results) {
+      var spaces = results[0], streak = results[1], achievements = results[2];
+      // A space with no concepts (an upload whose processing failed) has no progress to show.
+      var subjects = spaces.filter(function (s) { return s.concept_count > 0; })
+        .sort(function (a, b) { return b.progress - a.progress; });
+
+      var nodes = header("Progress", false);
+      if (streak) {
+        nodes.push(streakCard(streak));
+        var lv = levelCard(streak.level); lv.style.marginTop = "12px";
+        nodes.push(lv);
+      }
+      if (achievements) nodes.push(achievementsSection(achievements));
+
+      if (subjects.length) {
+        var cards = subjects.map(function (s) {
+          return el("a", { class: "card", href: "#subject/" + encodeURIComponent(s.id) }, [
+            el("div", { class: "row" }, [
+              el("span", { class: "title", text: s.title }),
+              el("span", { class: "pct" + (s.progress > 0 ? "" : " zero"), text: pct(s.progress) }),
+            ]),
+            track(s.progress),
+            el("div", { class: "meta", text: s.concept_count + " concepts" }),
+          ]);
+        });
+        nodes.push(el("section", null, [el("p", { class: "section-label", text: "Subjects" }), el("div", { class: "list" }, cards)]));
+      } else {
+        nodes.push(el("div", { class: "message" }, [
+          el("strong", { text: "Nothing to track yet" }),
+          el("span", { text: "Add a document in your library. Once it's ready, its progress shows up here." }),
+        ]));
+      }
+      render(nodes);
+
+      if (achievements && achievements.new_count) {
+        celebrate(achievements.achievements.filter(function (a) { return a.new; }));
+      }
+    }).catch(function (e) { failed("Progress", false, e); });
+  }
+
+  // --- One subject ------------------------------------------------------------------------------
+  function conceptList(label, items, emptyText, dotColor) {
+    var body;
+    if (!items.length) {
+      body = el("p", { class: "empty", text: emptyText });
+    } else {
+      body = el("div", { class: "card" }, [el(dotColor ? "ul" : "ol", null, items.map(function (c, i) {
+        var marker = dotColor
+          ? (function () { var d = el("span", { class: "dot" }); d.style.background = dotColor; return d; })()
+          : el("span", { class: "n", text: String(i + 1) });
+        return el("li", null, [marker, el("span", { class: "name", text: c.name })]);
+      }))]);
+    }
+    return el("section", null, [el("p", { class: "section-label", text: label }), body]);
+  }
+
+  function count(value, label, color) {
+    var dot = el("span", { class: "dot" }); dot.style.background = color;
+    return el("div", { class: "count" }, [el("b", { text: String(value) }), el("span", null, [dot, document.createTextNode(label)])]);
+  }
+
+  function subject(id) {
+    loading("", true);
+    getJSON("/study-spaces/" + encodeURIComponent(id) + "/progress").then(function (p) {
+      var nodes = header(p.title, true);
+      nodes.push(el("div", { class: "card" }, [
+        el("div", { class: "hero-pct", text: pct(p.progress) }),
+        el("div", { class: "meta", text: "of " + p.concept_count + " concepts learned" }),
+        track(p.progress),
+        // Three buckets that always add up to the concept count — nothing double-counted.
+        el("div", { class: "counts" }, [
+          count(p.mastered, "Learned", "var(--success)"),
+          count(p.learning, "In progress", "var(--violet-soft)"),
+          count(p.not_started, "Not started", "var(--muted)"),
+        ]),
+      ]));
+      nodes.push(conceptList("Up next", p.up_next, "Nothing left to start — you've seen every concept here."));
+      if (p.needs_review.length) nodes.push(conceptList("Needs review", p.needs_review, "", "var(--danger)"));
+      if (p.recently_mastered.length) nodes.push(conceptList("Recently learned", p.recently_mastered, "", "var(--success)"));
+      render(nodes);
+      document.title = p.title + " — Anki";
+    }).catch(function (e) { failed("", true, e); });
+  }
+
+  function route() {
+    var m = location.hash.match(/^#subject\/(.+)$/);
+    document.title = "Anki — Progress";
+    if (m) subject(decodeURIComponent(m[1])); else overview();
+  }
+
+  window.addEventListener("hashchange", route);
+  route();
+}());
 </script>
 </body>
 </html>

@@ -15,6 +15,16 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+
+        // The backend address, as a build-time setting — the same flag the companion app takes, so
+        // one value configures both clients:
+        //
+        //   ./gradlew :app:assembleDebug -PankiBaseUrl=http://<mac-lan-ip>:8000/
+        //
+        // It was a constant in NetworkModule.kt, which meant every DHCP change was a source edit
+        // in two different repos' worth of Kotlin. Default stays the emulator's host alias.
+        val ankiBaseUrl = (project.findProperty("ankiBaseUrl") as String?) ?: "http://10.0.2.2:8000/"
+        buildConfigField("String", "ANKI_BASE_URL", "\"$ankiBaseUrl\"")
     }
 
     buildTypes {
@@ -25,6 +35,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"

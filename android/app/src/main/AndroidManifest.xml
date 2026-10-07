@@ -2,8 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!--
+        No CAMERA permission. The "Scan with camera" button was a stub (the bitmap-to-Uri step was
+        never implemented) and is gone, so asking for the camera would be requesting a permission
+        the app cannot use — the kind of thing that gets an app refused at review and rightly
+        distrusted by users. It comes back with the feature, not before it.
+    -->
 
     <application
         android:name=".AnkiCompanionApplication"

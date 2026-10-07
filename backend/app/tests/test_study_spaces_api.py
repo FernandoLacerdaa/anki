@@ -110,6 +110,8 @@ def test_library_lists_cards_and_hides_deleted(client):
         "status",
         "last_studied_at",
         "progress",
+        # Organizational only — which shelf the space sits on. It never affects what is taught.
+        "folder_id",
     }
 
 

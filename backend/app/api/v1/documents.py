@@ -1,14 +1,14 @@
 import uuid
 from pathlib import PurePosixPath
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.default_user import get_or_create_default_user
 from app.core.queue.base import TaskQueue
 from app.core.storage.base import ObjectStorageClient
 from app.dependencies import get_db, get_storage_client, get_task_queue
-from app.db.models import Document
+from app.db.models import Document, Folder
 from app.pipeline.ingest import process_document
 from app.schemas.document import DocumentResponse
 
@@ -18,11 +18,24 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 @router.post("", response_model=DocumentResponse, status_code=201)
 async def upload_document(
     file: UploadFile,
+    folder_id: str | None = Form(
+        None,
+        description="Shelve the new Study Space in this folder. Omit to leave it unfiled.",
+    ),
     db: Session = Depends(get_db),
     storage: ObjectStorageClient = Depends(get_storage_client),
     task_queue: TaskQueue = Depends(get_task_queue),
 ) -> Document:
     user = get_or_create_default_user(db)
+
+    # Uploading from inside a folder should file the document there in the same request. Doing it
+    # as upload-then-move would leave a window where the document exists unfiled — visible in the
+    # wrong place if the library refreshes — and a second call that can fail independently. The
+    # folder is validated BEFORE anything is written to storage, so a bad id costs nothing.
+    if folder_id is not None:
+        folder = db.get(Folder, folder_id)
+        if folder is None or folder.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Folder not found")
 
     filename = PurePosixPath(file.filename or "untitled").name or "untitled"
 
@@ -41,6 +54,7 @@ async def upload_document(
         storage_key=f"documents/{user.id}/{document_id}/{filename}",
         content_type=file.content_type,
         status="uploaded",
+        folder_id=folder_id,
     )
     storage.put(document.storage_key, file.file, content_type=file.content_type)
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    DEBUG BUILDS ONLY. This file lives in src/debug/, so it replaces the release config and ships
+    in no production artifact.
+
+    Why permissive rather than a list of addresses: a self-hosted backend's address is whatever the
+    developer's machine got from DHCP today — 192.168.1.15 one week, 172.24.18.186 the next. The
+    previous version of this file tried to allow private ranges with entries like
+    <domain>192.168.0.0</domain>, which silently does nothing: a <domain> is a hostname or a single
+    exact host, and supports neither CIDR nor wildcards. It would have blocked every real LAN
+    address while looking like it allowed them.
+
+    A debug build talking to a LAN backend over plain HTTP is the normal, intended case here. The
+    release build keeps the strict default (see src/main/res/xml/network_security_config.xml), so a
+    shipped app still cannot send anything in the clear.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
