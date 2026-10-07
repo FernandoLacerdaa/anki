@@ -40,6 +40,7 @@ data class StreakDto(
     @Json(name = "max_rest_days") val maxRestDays: Int,
     @Json(name = "next_rest_day_in") val nextRestDayIn: Int,
     @Json(name = "next_milestone") val nextMilestone: Int?,
+    @Json(name = "last_milestone") val lastMilestone: Int? = null,
     @Json(name = "daily_goal") val dailyGoal: Int,
     @Json(name = "today_lessons") val todayLessons: Int,
     @Json(name = "goal_met_today") val goalMetToday: Boolean,

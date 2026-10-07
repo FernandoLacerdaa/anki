@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -24,11 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -60,7 +65,7 @@ import com.anki.wearos.presentation.theme.AnkiType
 private val PARAGRAPH_GAP = 12.dp
 
 /** Extra room before a new block, on top of the paragraph gap: block > paragraph > line. */
-private val BLOCK_EXTRA_GAP = 10.dp
+private val BLOCK_EXTRA_GAP = 12.dp
 
 /** Transition timings. Short enough that the student never waits on the animation — the incoming
  * lesson fades in slightly slower than the outgoing one leaves, so there is never a blank frame
@@ -155,7 +160,7 @@ fun ContentCardScreen(
  * recedes to secondary. Same capabilities, one obvious default. Leaving is still the native
  * swipe-back gesture, never a button. */
 @Composable
-private fun LessonContent(
+internal fun LessonContent(
     notification: NotificationDto,
     submitting: Boolean,
     spaceTitle: String,
@@ -184,19 +189,31 @@ private fun LessonContent(
         // (`startsBlock`). The first version used a 6dp paragraph gap, which on screen was barely
         // larger than the line spacing — the text was split into paragraphs that nobody could see.
         verticalArrangement = Arrangement.spacedBy(PARAGRAPH_GAP),
-        // Gentler than Wear's default 0.7 shrink. Text near the edge still recedes — it fades, and
-        // shrinks a little — but no longer visibly collapses while you are part-way through it.
-        scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.92f, edgeAlpha = 0.45f),
+        // Gentler than Wear's default 0.7 shrink, firmer than the 0.92 this used to be. Paragraphs
+        // are now short, so shrinking near the edge no longer collapses text mid-read — and at 0.92
+        // lines near the top and bottom stayed full width and ran off the curve of the screen.
+        scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.84f, edgeAlpha = 0.4f),
     ) {
         item(key = "header") { LessonHeader(spaceTitle = spaceTitle, strategy = notification.strategy) }
         item(key = "headline") {
-            Text(
-                notification.headline,
-                // Balanced breaking for the headline too: no single word stranded on its last line.
-                style = MaterialTheme.typography.title3.copy(lineBreak = LineBreak.Heading),
-                color = MaterialTheme.colors.onSurface,
-                modifier = Modifier.padding(bottom = AnkiSpacing.tight),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    notification.headline,
+                    // Balanced breaking for the headline too: no single word stranded on its last line.
+                    style = MaterialTheme.typography.title3.copy(lineBreak = LineBreak.Heading),
+                    color = MaterialTheme.colors.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                // A short rule: the headline ends here and the lesson begins.
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .size(width = 22.dp, height = 2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(AnkiPalette.violetSoft.copy(alpha = 0.6f)),
+                )
+                Spacer(Modifier.height(AnkiSpacing.tight))
+            }
         }
         items(lines, key = { it.key }) { line -> LessonLineView(line) }
 
@@ -232,23 +249,30 @@ private fun LessonContent(
     }
 }
 
-/** Context, in two quiet lines: which space, and how it's being taught. The accent dot is the only
- * colour — it anchors the eye at the top without a decorative icon. The strategy is shown in
+/** Context, in two quiet centred lines: which space, and how it's being taught. The accent dot is
+ * the only colour — it anchors the eye at the top without a decorative icon. The strategy is shown in
  * sentence case; it used to be upper-cased, which made a contextual label shout over the headline
- * it introduces (NEW_DESIGN.MD: no unnecessary capitalization). */
+ * it introduces (NEW_DESIGN.MD: no unnecessary capitalization). A long space title ends in an
+ * ellipsis rather than being cut mid-word at the edge of the circle. */
 @Composable
 private fun LessonHeader(spaceTitle: String, strategy: String?) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = AnkiSpacing.tight)) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = AnkiSpacing.tight),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         if (spaceTitle.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AccentDot()
-                Spacer(Modifier.width(AnkiSpacing.inner))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     spaceTitle,
                     style = MaterialTheme.typography.caption2,
                     color = MaterialTheme.colors.onSurfaceVariant,
                     maxLines = 1,
-                    modifier = Modifier.semantics { contentDescription = "Study space: $spaceTitle" },
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .semantics { contentDescription = "Study space: $spaceTitle" },
                 )
             }
         }
@@ -257,6 +281,7 @@ private fun LessonHeader(spaceTitle: String, strategy: String?) {
                 humanizeStrategy(it),
                 style = MaterialTheme.typography.caption3,
                 color = AnkiPalette.violetSoft,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .padding(top = AnkiSpacing.tight)
                     .semantics { contentDescription = "Taught as: ${humanizeStrategy(it)}" },
@@ -280,7 +305,9 @@ private sealed interface LessonLine {
         override val startsBlock: Boolean,
         val label: String? = null,
     ) : LessonLine
-    data class Prompt(override val key: String, val label: String, val text: String) : LessonLine {
+    /** A question, kept as one card — but its text is still broken into short paragraphs inside
+     * it, so a long reflection doesn't become a 13-line block. */
+    data class Prompt(override val key: String, val label: String, val paragraphs: List<String>) : LessonLine {
         override val startsBlock = true
     }
     data class Signpost(override val key: String, val label: String, val text: String) : LessonLine {
@@ -298,12 +325,12 @@ private fun lessonLines(notification: NotificationDto): List<LessonLine> {
 
     notification.blocks.forEachIndexed { blockIndex, block ->
         val type = block.blockType
-        val text = block.content.trim()
+        val text = keepFractionsTogether(block.content.trim())
 
         when {
             // A question is a pause, not more exposition: one raised card, kept whole.
             isPrompt(type) && text.isNotEmpty() ->
-                lines += LessonLine.Prompt("b$blockIndex-prompt", blockLabel(type), text)
+                lines += LessonLine.Prompt("b$blockIndex-prompt", blockLabel(type), splitIntoReadableParagraphs(text))
 
             // "Up next" is navigation, not content — quiet, at the end.
             isSignpost(type) && text.isNotEmpty() ->
@@ -323,22 +350,24 @@ private fun lessonLines(notification: NotificationDto): List<LessonLine> {
             }
         }
 
-        block.latex?.takeIf { it.isNotBlank() }?.let { lines += LessonLine.Equation("b$blockIndex-eq", it) }
+        block.latex?.takeIf { it.isNotBlank() }?.let { lines += LessonLine.Equation("b$blockIndex-eq", keepFractionsTogether(it)) }
         previousType = type
     }
     return lines
 }
 
+/** Every line is centred — header, headline, labels, prose — so the lesson sits in the middle of the
+ * round screen as one column instead of hugging its left edge. */
 @Composable
 private fun LessonLineView(line: LessonLine) {
     val gap = if (line.startsBlock) Modifier.padding(top = BLOCK_EXTRA_GAP) else Modifier
     when (line) {
-        is LessonLine.Paragraph -> Column(modifier = gap.fillMaxWidth()) {
+        is LessonLine.Paragraph -> Column(modifier = gap.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             line.label?.let {
-                Text(it, style = AnkiType.blockLabel, color = AnkiPalette.violetSoft)
-                Spacer(Modifier.height(AnkiSpacing.tight))
+                BlockLabel(it)
+                Spacer(Modifier.height(6.dp))
             }
-            Text(line.text, style = AnkiType.reading, color = MaterialTheme.colors.onSurface)
+            Text(line.text, style = AnkiType.reading, color = MaterialTheme.colors.onSurface, modifier = Modifier.fillMaxWidth())
         }
 
         is LessonLine.Prompt -> Column(
@@ -347,19 +376,24 @@ private fun LessonLineView(line: LessonLine) {
                 .clip(AnkiShapes.inset)
                 .background(AnkiPalette.surfaceRaised)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(line.label, style = AnkiType.blockLabel, color = AnkiPalette.violetSoft)
-            Spacer(Modifier.height(AnkiSpacing.tight))
-            Text(line.text, style = AnkiType.reading, color = MaterialTheme.colors.onSurface)
+            BlockLabel(line.label)
+            line.paragraphs.forEachIndexed { i, paragraph ->
+                Spacer(Modifier.height(if (i == 0) 6.dp else PARAGRAPH_GAP))
+                Text(paragraph, style = AnkiType.reading, color = MaterialTheme.colors.onSurface, modifier = Modifier.fillMaxWidth())
+            }
         }
 
-        is LessonLine.Signpost -> Column(modifier = gap.fillMaxWidth()) {
-            Text(line.label, style = AnkiType.blockLabel, color = MaterialTheme.colors.onSurfaceVariant)
-            Spacer(Modifier.height(AnkiSpacing.tight))
+        is LessonLine.Signpost -> Column(modifier = gap.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            BlockLabel(line.label, color = MaterialTheme.colors.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
             Text(
                 line.text,
                 style = MaterialTheme.typography.body2,
                 color = MaterialTheme.colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
@@ -382,6 +416,22 @@ private fun LessonLineView(line: LessonLine) {
     }
 }
 
+/** A block's label as a small pill: a landmark the eye can find while scrolling, where plain small
+ * text above a paragraph read as just another line. */
+@Composable
+private fun BlockLabel(text: String, color: Color = AnkiPalette.violetSoft) {
+    Text(
+        text,
+        style = AnkiType.blockLabel,
+        color = color,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    )
+}
+
 /**
  * Side inset for reading text, sized from the screen rather than fixed.
  *
@@ -393,7 +443,7 @@ private fun LessonLineView(line: LessonLine) {
 @Composable
 private fun readingInset(): Dp {
     val configuration = LocalConfiguration.current
-    return if (configuration.isScreenRound) (configuration.screenWidthDp * 0.10f).dp else 12.dp
+    return if (configuration.isScreenRound) (configuration.screenWidthDp * 0.11f).dp else 12.dp
 }
 
 /** One action chip. A single definition so every action is identically sized and shaped, with
@@ -401,7 +451,7 @@ private fun readingInset(): Dp {
 @Composable
 private fun ActionChip(label: String, onClick: () -> Unit, enabled: Boolean, primary: Boolean) {
     Chip(
-        label = { ButtonLabel(label) },
+        label = { ButtonLabel(label, centered = true) },
         onClick = onClick,
         colors = if (primary) AnkiChips.primary() else AnkiChips.secondary(),
         border = if (primary) ChipDefaults.chipBorder() else AnkiChips.secondaryBorder(),

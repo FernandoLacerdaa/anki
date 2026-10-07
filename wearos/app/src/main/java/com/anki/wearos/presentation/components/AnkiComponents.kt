@@ -223,13 +223,16 @@ object AnkiChips {
 }
 
 /** A button label. Medium weight and a touch larger than body text, because a label is read in a
- * glance on a moving wrist — regular weight at small sizes is where legibility goes first. */
+ * glance on a moving wrist — regular weight at small sizes is where legibility goes first.
+ * `centered` for screens whose content is a centred column, where a start-aligned label breaks it. */
 @Composable
-fun ButtonLabel(text: String) {
+fun ButtonLabel(text: String, centered: Boolean = false) {
     Text(
         text,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         maxLines = 1,
+        textAlign = if (centered) TextAlign.Center else null,
+        modifier = if (centered) Modifier.fillMaxWidth() else Modifier,
     )
 }

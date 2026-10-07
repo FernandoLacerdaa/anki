@@ -47,6 +47,17 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // Robolectric renders screens on the JVM, so screen work can be seen without a watch or an
+    // emulator (see LessonRenderTest). It needs the merged resources to inflate the theme.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                // Optional extra lessons to render, as API JSON: -PlessonFixtures=/path/to/dir
+                test.systemProperty("lessonFixtures", project.findProperty("lessonFixtures") ?: "")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -78,5 +89,11 @@ dependencies {
     // fixed-in-place since nothing depends on it yet — re-add when Settings is actually wired.
 
     testImplementation("junit:junit:4.13.2")
+    // Rendering screens to PNG on the JVM — the only way to see this app's UI on a machine with no
+    // watch attached and no Wear emulator image.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

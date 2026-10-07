@@ -31,9 +31,20 @@ cd android
 ```
 
 Use them — a client change that hasn't been compiled isn't finished, and the first real compile of
-`android/` found a bug that had been sitting in the source since it was written. There is no AVD and
-no attached device, though, so nothing has been rendered or executed: don't claim runtime behaviour
-works for either app.
+`android/` found a bug that had been sitting in the source since it was written. There is no AVD, and
+the phone and watch are only sometimes attached over adb — don't claim runtime behaviour works on a
+device you didn't run it on.
+
+**The watch UI can be seen without a watch.** The render tests (Robolectric, native graphics) draw
+screens on a 216dp round screen, scroll them, and write the frames to
+`wearos/app/build/screenshots/*.png`: `LessonRenderTest` (the lesson) and `StreakRenderTest` (the
+streak page in five states, with the pager's dots). Use them for any watch layout change and look at
+the images; shared plumbing is in `src/test/.../presentation/RenderHarness.kt`:
+
+```bash
+cd wearos && ./gradlew :app:testDebugUnitTest --tests '*RenderTest*' \
+    -PlessonFixtures=/dir/of/notification/json   # optional: real lessons, kept out of the repo
+```
 
 ## Commands
 

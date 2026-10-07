@@ -4,6 +4,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Typography
 
@@ -74,6 +75,10 @@ object AnkiType {
      *   evens line lengths across the whole paragraph. Hyphenation is deliberately left off — it
      *   uses the device locale, and English lessons on a Portuguese-locale watch would be broken
      *   with the wrong language's rules.
+     * - Centred. On a round screen, start-aligned text runs into the curve at the top and bottom of
+     *   the circle and reads as off-centre. Wear OS guidance is to centre text that is short and
+     *   start-align long text — so the lesson is cut into short paragraphs (see ReadableText.kt)
+     *   precisely so it can be centred. Balanced line breaking keeps a centred paragraph's edges even.
      */
     val reading = TextStyle(
         fontFamily = FontFamily.Default,
@@ -82,14 +87,16 @@ object AnkiType {
         lineHeight = 22.sp,
         letterSpacing = 0.1.sp,
         lineBreak = LineBreak.Paragraph,
+        textAlign = TextAlign.Center,
     )
 
-    /** A block's label ("Think about it", "In practice"): small, medium weight, tracked. */
+    /** A block's label ("Think about it", "In practice"): small, medium weight, tracked. Drawn
+     * inside a pill on the lesson screen, so it reads as a landmark rather than as more text. */
     val blockLabel = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 15.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
         letterSpacing = 0.4.sp,
     )
 }

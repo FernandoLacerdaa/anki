@@ -993,3 +993,85 @@ were dismissed and recorded as seen server-side. Both Android modules build.
   achievements). Fine for one student; for many it wants a per-user per-day aggregate.
 - **No social layer.** Leagues/leaderboards drove Duolingo's largest engagement gains, but this is a
   single-user MVP with no auth; they need real accounts first.
+
+## Readable lessons on the watch
+
+The student reported that lesson text on the watch was hard to read and not centred. That was true,
+and for the first time it could be *seen*: `LessonRenderTest` now renders the lesson screen on the
+JVM (Robolectric) on a 216dp round screen — a 40mm Galaxy Watch — so the before and after below were
+compared as images, not guessed at.
+
+What was wrong, on screen: every line was start-aligned, so lines near the top and bottom of the
+circle ran into its curve and the column sat visibly left of centre; the space title was cut mid-word
+under the clock; paragraphs ran to seven lines and one 220-character sentence to ten; section labels
+were small captions that read as more text; and fractions broke across lines at the slash.
+
+- **Centred, in short units.** Wear OS guidance is to centre short text and start-align long text,
+  so the lesson is cut short enough to centre: paragraphs are ~120 characters (was 170, about four
+  lines centred), with balanced line breaks so a centred paragraph's edges stay even.
+- **A very long sentence breaks once**, at the clause boundary nearest its middle (`;`, `:`, or a
+  comma before *which / but / and / because…*). Never inside brackets, never leaving a scrap under
+  40 characters, and a sentence with no such boundary stays whole. Tested on the real sentence.
+- **Header and headline centred**; a long space title ends in an ellipsis; a short violet rule marks
+  where the lesson starts.
+- **Section labels are pills** ("Picture it", "Derivation", "Think about it") — landmarks you can
+  find while scrolling.
+- **Question cards are paragraphed inside**, so a long reflection is no longer a 13-line block.
+- **Edge scaling 0.92 → 0.84**: lines near the top and bottom now shrink enough to fit the curve.
+  The old value was chosen to stop long paragraphs collapsing mid-read; short ones don't.
+- **Fractions stay on one line** — an invisible word-joiner after each `/`.
+- **Action chips have centred labels**, matching the column above them.
+
+**A backend bug found on the way.** Real lessons showed `∏ᵢ₌₁ⁿ frac1√(2πσ²)`: `\frac{1}{\sqrt{…}}`
+never matched as a fraction because its argument contains braces, and the leftovers were stripped to
+`frac1`. Fractions and roots are now resolved together, innermost first, until nothing changes; the
+short form `\frac12` works; and an already-bracketed part isn't bracketed twice. Rendering happens
+when a lesson is served, so the lessons already queued were fixed too (checked: `1/√(2πσ²)`).
+
+Tests: backend 323 passing (+6 on nested fractions and roots); watch 15 passing (+5 on sentence
+breaking and fractions, +1 render test). The watch APK builds.
+
+**Known limitations, stated rather than hidden:**
+- **Rendered, not run.** The images come from Robolectric's native-graphics renderer on the JVM — real
+  Skia text layout at the watch's size and density, but not the watch itself. The watch was not
+  connected, so this build is not installed on it.
+- **The render test asserts only that lessons render.** Whether they read well is judged from the
+  PNGs by a person; there are no golden-image comparisons.
+- **Text crossing the very top or bottom of the circle is still clipped while scrolling** — inherent
+  to a round screen; the reading position (the middle) is always clear.
+
+## The streak page on the watch, as a glance
+
+Rendered first, in the five states a student meets (no streak, a young streak, a long one with the
+goal met and a badge, a repair, a three-digit legend), with the pager's dots drawn where the pager
+draws them. What that showed: **nothing fit on one screen** — the level line ran under the page dots
+and the page always needed scrolling; **the scroll indicator was drawn on top of the goal ring**,
+two arcs in the same place; and a zero-day streak said only "Start a streak today".
+
+- **A glance, then detail.** The first screen needs no scrolling and holds what a glance is for:
+  today's goal count (labelling the ring), the flame and number, the personal record, one status
+  pill, and the week. Below the fold, for the bezel: a new badge, the next milestone, the level, rest
+  days. A gap before the fold keeps the glance clear of the page dots.
+- **One status pill, coloured by meaning** — green done ("Goal complete", "Streak safe · 2 to
+  goal"), ember at stake ("Keep it alive today", "Win back 12 days · 1/3"), violet an invitation
+  ("Start a new streak").
+- **The record pulls.** "day streak · your best yet" in the flame's colour while you're on your best
+  run; otherwise "best 12" — the number to beat.
+- **Next milestone on the watch** (bar in the flame's colour, "14 days · 2 to go"); the watch DTO
+  gained `last_milestone` for it.
+- **No position indicator on this page** — the goal ring owns the edge (`AnkiScaffold` gained
+  `showPositionIndicator`). The page opens centred on the record caption, so the scaffold also gained
+  `timeAnchorItem`: without it the time read the opening position as "scrolled" and hid itself.
+- **A badge chip that says what it is** — "NEW BADGE" over the title, in the medal's colour.
+
+`StreakRenderTest` (parameterised, one fresh screen per state — swapping states inside one
+composition left each new list pre-scrolled) joins `LessonRenderTest`; the drawing plumbing they
+share is `RenderHarness.kt`. Watch tests: 20 passing. The APK builds.
+
+**Known limitations, stated rather than hidden:**
+- **Rendered, not run** — Robolectric on the JVM, at the watch's size and density. The watch was not
+  connected, so this build is not on it.
+- **Over-goal days read "4/3 TODAY"** — honest, and the convention activity apps use, but a fraction
+  above one can look odd at first glance.
+- **No Wear OS Tile yet.** A streak tile in the watch's tile carousel — visible without opening the
+  app — is the most watch-native next step.

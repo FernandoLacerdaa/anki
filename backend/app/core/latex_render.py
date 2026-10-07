@@ -150,18 +150,43 @@ def _apply_scripts(text: str) -> str:
     return text
 
 
+# One fraction argument: a brace group with no braces inside, or a single token (\frac12, \frac1{x}).
+_FRAC_ARG = r"(?:\{([^{}]*)\}|([A-Za-z0-9]))"
+
+
+def _is_atom(part: str) -> bool:
+    """True when `part` already reads as one unit — a single character, or one bracketed group,
+    optionally under a radical: x, √2, (a+b), √(2πσ²). Such a part needs no extra parentheses."""
+    body = part[1:] if part.startswith("√") else part
+    if len(body) <= 1:
+        return True
+    if not (body.startswith("(") and body.endswith(")")):
+        return False
+    depth = 0
+    for i, ch in enumerate(body):
+        depth += (ch == "(") - (ch == ")")
+        if depth == 0 and i < len(body) - 1:
+            return False  # "(a)(b)" closes before the end: two groups, not one
+    return True
+
+
 def _apply_fractions(text: str) -> str:
     r"""\frac{a}{b} → a/b, parenthesising multi-character numerator/denominator for clarity."""
 
     def wrap(part: str) -> str:
         part = part.strip()
-        return part if len(part) <= 1 else f"({part})"
+        return part if _is_atom(part) else f"({part})"
 
-    pattern = re.compile(r"\\(?:frac|tfrac|dfrac)\s*" + _BRACE_GROUP + r"\s*" + _BRACE_GROUP)
+    def repl(m: re.Match[str]) -> str:
+        num = m.group(1) if m.group(1) is not None else m.group(2)
+        den = m.group(3) if m.group(3) is not None else m.group(4)
+        return f"{wrap(num)}/{wrap(den)}"
+
+    pattern = re.compile(r"\\(?:frac|tfrac|dfrac)\s*" + _FRAC_ARG + r"\s*" + _FRAC_ARG)
     prev = None
     while prev != text:  # repeat for nested fractions
         prev = text
-        text = pattern.sub(lambda m: f"{wrap(m.group(1))}/{wrap(m.group(2))}", text)
+        text = pattern.sub(repl, text)
     return text
 
 
@@ -178,6 +203,22 @@ def _apply_sqrt(text: str) -> str:
     while prev != text:  # nested radicals resolve inside-out
         prev = text
         text = pattern.sub(repl, text)
+    return text
+
+
+def _apply_fractions_and_roots(text: str) -> str:
+    r"""Fractions and radicals, resolved together from the inside out.
+
+    Each pattern only matches a brace group with no braces inside it, so `\frac{1}{\sqrt{2\pi}}`
+    can't match as a fraction until the radical inside it has been resolved — and run one after the
+    other, whichever came second was simply missed. The leftover was then stripped of its backslash
+    and braces and reached the watch as `frac1√(2π)`. Alternating until nothing changes resolves any
+    nesting of the two, in either direction.
+    """
+    prev = None
+    while prev != text:
+        prev = text
+        text = _apply_fractions(_apply_sqrt(text))
     return text
 
 
@@ -234,8 +275,7 @@ def render_latex(latex: str) -> str:
     text = _TRANSPOSE_RE.sub("ᵀ", text)  # before symbols, or "top" becomes a fake exponent
     text = _strip_formatting(text)
     text = _apply_accents(text)
-    text = _apply_fractions(text)
-    text = _apply_sqrt(text)
+    text = _apply_fractions_and_roots(text)
 
     # Symbols: \alpha → α. The regex captures the full [A-Za-z]+ run, so \subseteq is looked up
     # whole, never mistaken for \subset + "eq".
@@ -313,8 +353,7 @@ def render_prose(text: str) -> str:
         s = _TRANSPOSE_RE.sub("ᵀ", s)
         s = _strip_formatting(s)
         s = _apply_accents(s)
-        s = _apply_fractions(s)
-        s = _apply_sqrt(s)
+        s = _apply_fractions_and_roots(s)
         s = _apply_symbols(s)
         # Any stray unpaired delimiters left behind by malformed model output.
         s = s.replace("\\(", "").replace("\\)", "").replace("\\[", "").replace("\\]", "")

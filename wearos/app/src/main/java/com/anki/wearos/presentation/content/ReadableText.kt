@@ -11,13 +11,30 @@ package com.anki.wearos.presentation.content
  *
  * So the watch re-paragraphs what it receives: short paragraphs of a sentence or two, each its own
  * list item, so the list's scaling acts on small units and the eye gets a break every few lines.
- * Sentences are never cut — a single long sentence stays whole rather than being split mid-thought.
+ * Sentences are kept whole, with one exception: a sentence long enough to fill the screen on its own
+ * (see [LONG_SENTENCE_CHARS]) is broken once, at the clause boundary nearest its middle — never
+ * mid-clause, never inside brackets, never leaving a scrap.
  *
  * Pure Kotlin with no Android dependencies, so it is unit-tested on the JVM.
  */
 
-/** About seven lines of 15sp text at a watch's width — roughly what fits on screen at once. */
-const val WATCH_PARAGRAPH_CHARS = 170
+/** About four to five lines of centred 15sp text — a sentence or two. It was 170 (about seven lines)
+ * when the text was left-aligned; centred text only reads well in short units, and a short unit is
+ * also one the scrolling list can scale without it visibly shrinking mid-read. */
+const val WATCH_PARAGRAPH_CHARS = 120
+
+/** Past this, a centred sentence is six-plus lines — a wall on a round screen, read as one block. */
+const val LONG_SENTENCE_CHARS = 150
+
+/** No piece of a broken sentence may be shorter than this: a three-word scrap reads as a mistake. */
+private const val MIN_CLAUSE_CHARS = 40
+
+/** Where a long sentence may break: after a semicolon or colon, or after a comma that introduces a
+ * new clause. The break goes after the punctuation, so the first piece ends the way it would read
+ * aloud — on a pause. */
+private val CLAUSE_BOUNDARY = Regex(
+    """(?<=[;:])\s+|(?<=,)\s+(?=(?:which|and|but|so|because|while|whereas|although|though|since|yet|or|making|lacking|meaning)\b)""",
+)
 
 /** Where one sentence ends and the next begins: terminal punctuation, optionally closed by a
  * bracket or quote, then whitespace, then something that starts a sentence. Digits are deliberately
@@ -46,7 +63,7 @@ fun splitIntoReadableParagraphs(text: String, maxChars: Int = WATCH_PARAGRAPH_CH
             paragraphs += trimmed
             continue
         }
-        paragraphs += packSentences(sentences(trimmed), maxChars)
+        paragraphs += packSentences(sentences(trimmed).flatMap(::breakLongSentence), maxChars)
     }
     return paragraphs
 }
@@ -64,6 +81,34 @@ internal fun sentences(line: String): List<String> {
         }
     }
     return merged
+}
+
+/**
+ * Breaks a sentence longer than [LONG_SENTENCE_CHARS] at the clause boundary nearest its middle, and
+ * again if a piece is still too long. A sentence with no usable boundary stays whole.
+ */
+internal fun breakLongSentence(sentence: String): List<String> {
+    if (sentence.length <= LONG_SENTENCE_CHARS) return listOf(sentence)
+    val middle = sentence.length / 2
+    val split = CLAUSE_BOUNDARY.findAll(sentence)
+        .filter { it.range.first >= MIN_CLAUSE_CHARS && sentence.length - it.range.last - 1 >= MIN_CLAUSE_CHARS }
+        .filter { bracketDepth(sentence, it.range.first) == 0 }
+        .minByOrNull { kotlin.math.abs(it.range.first - middle) }
+        ?: return listOf(sentence)
+    val head = sentence.substring(0, split.range.first)
+    val tail = sentence.substring(split.range.last + 1)
+    return breakLongSentence(head) + breakLongSentence(tail)
+}
+
+private fun bracketDepth(text: String, end: Int): Int {
+    var depth = 0
+    for (i in 0 until end) {
+        when (text[i]) {
+            '(', '[' -> depth++
+            ')', ']' -> depth--
+        }
+    }
+    return depth
 }
 
 private fun endsWithAbbreviation(sentence: String): Boolean {
@@ -88,6 +133,14 @@ private fun packSentences(sentences: List<String>, maxChars: Int): List<String> 
     if (current.isNotEmpty()) packed += current.toString()
     return packed
 }
+
+/**
+ * Keeps a fraction on one line. The line breaker treats "/" as a break opportunity, so `1/√(2πσ²)`
+ * could end a line at `1/` and leave its denominator on the next — on a 24-character watch line
+ * that happened in most derivations. A WORD JOINER (U+2060, invisible, zero-width) after each slash
+ * removes the break there; the formula still wraps at its spaces.
+ */
+fun keepFractionsTogether(text: String): String = text.replace("/", "/\u2060")
 
 /**
  * The short label shown above a block, saying what kind of thinking it asks for.

@@ -255,3 +255,34 @@ class TestRobustness:
         # Same input twice → identical output (also exercises the lru_cache path).
         expr = r"\sum_{i=1}^{n} \alpha_i x_i^2"
         assert render_latex(expr) == render_latex(expr)
+
+
+class TestNestedFractionsAndRoots:
+    """A real lesson reached the watch as `∏ᵢ₌₁ⁿ frac1√(2πσ²)`: a radical inside a fraction was never
+    resolved as a fraction, and the leftover lost its backslash and braces."""
+
+    def test_root_inside_a_fraction(self):
+        assert render_latex(r"\frac{1}{\sqrt{2\pi\sigma^2}}") == "1/√(2πσ²)"
+
+    def test_fraction_inside_a_root(self):
+        assert render_latex(r"\sqrt{\frac{a}{b}}") == "√(a/b)"
+
+    def test_unbraced_short_form(self):
+        assert render_latex(r"\frac1{\sqrt{2\pi\sigma^2}}") == "1/√(2πσ²)"
+        assert render_latex(r"\frac12") == "1/2"
+
+    def test_the_gaussian_likelihood_from_a_real_lesson(self):
+        out = render_latex(
+            r"\prod_{i=1}^n \frac{1}{\sqrt{2\pi\sigma^2}} \exp\left(-\frac{1}{2\sigma^2}(y_i - x_i^T\theta)^2\right)"
+        )
+        assert "frac" not in out
+        assert "1/√(2πσ²)" in out
+        assert "1/(2σ²)" in out
+
+    def test_in_prose_too(self):
+        out = render_prose(r"is $L(\theta) = \prod_{i=1}^n \frac{1}{\sqrt{2\pi\sigma^2}}$ for the data.")
+        assert "frac" not in out
+        assert "1/√(2πσ²)" in out
+
+    def test_an_already_bracketed_part_is_not_bracketed_twice(self):
+        assert render_latex(r"\frac{(a+b)}{2}") == "(a+b)/2"

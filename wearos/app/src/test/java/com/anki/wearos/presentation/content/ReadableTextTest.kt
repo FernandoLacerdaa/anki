@@ -72,4 +72,48 @@ class ReadableTextTest {
         // The header already shows the strategy; repeating it on the first block is noise.
         assertFalse(shouldLabel("hidden_assumptions", previousBlockType = null, lessonStrategy = "hidden_assumption"))
     }
+
+    // A real sentence from a lesson: ~220 characters, ten centred lines as a single block.
+    private val longSentence =
+        "If we drop the square, minimize the absolute residuals instead, it becomes like using L¹ norm, " +
+            "which isn't aligned with the normal error assumption and makes solving quite computationally " +
+            "expensive, lacking unique solutions."
+
+    @Test
+    fun `a sentence that fills the screen breaks once at the clause nearest its middle`() {
+        val pieces = breakLongSentence(longSentence)
+        assertEquals(2, pieces.size)
+        assertTrue(pieces[0].endsWith("L¹ norm,"))
+        assertTrue(pieces[1].startsWith("which isn't aligned"))
+        assertEquals(longSentence, pieces.joinToString(" "))
+    }
+
+    @Test
+    fun `a sentence is never broken inside brackets or into a scrap`() {
+        val bracketed = "The fitted model (which assumes errors are independent, and that their variance " +
+            "is constant across every observation in the data) is then compared against the baseline."
+        assertEquals(listOf(bracketed), breakLongSentence(bracketed))
+        val shortTail = "A".repeat(150) + ", and so on."
+        assertEquals(listOf(shortTail), breakLongSentence(shortTail))
+    }
+
+    @Test
+    fun `a sentence under the limit is left alone`() {
+        val sentence = "Think of each data point as a vector in space, and the model as the line closest to all of them."
+        assertEquals(listOf(sentence), breakLongSentence(sentence))
+    }
+
+    @Test
+    fun `breaking long sentences loses no text`() {
+        val block = "Short opener. $longSentence Short closer."
+        assertEquals(block, splitIntoReadableParagraphs(block).joinToString(" "))
+    }
+
+    @Test
+    fun `a fraction never breaks after its slash, and nothing visible changes`() {
+        val formula = "log L(θ) = ∑ (log(1/√(2πσ²)) - 1/(2σ²))"
+        val glued = keepFractionsTogether(formula)
+        assertFalse(Regex("/(?!\u2060)").containsMatchIn(glued))
+        assertEquals(formula, glued.replace("\u2060", ""))
+    }
 }

@@ -30,15 +30,24 @@ import kotlinx.coroutines.launch
  * this frame is about function, not decoration.
  *
  * `listState` is null for screens that don't scroll (a message, an error): they still get the time.
+ * `showPositionIndicator = false` is for a screen whose edge already carries meaning — the streak
+ * page's goal ring runs along the bezel, and the indicator would be drawn on top of it.
+ * `timeAnchorItem` is the item whose resting position counts as "the top": a list that opens centred
+ * on a later item must say so, or the time treats the opening position as scrolled and hides itself.
  */
 @Composable
-fun AnkiScaffold(listState: ScalingLazyListState?, content: @Composable () -> Unit) {
+fun AnkiScaffold(
+    listState: ScalingLazyListState?,
+    showPositionIndicator: Boolean = true,
+    timeAnchorItem: Int = 1,
+    content: @Composable () -> Unit,
+) {
     Scaffold(
         timeText = {
-            TimeText(modifier = if (listState != null) Modifier.scrollAway(listState) else Modifier)
+            TimeText(modifier = if (listState != null) Modifier.scrollAway(listState, itemIndex = timeAnchorItem) else Modifier)
         },
         positionIndicator = {
-            if (listState != null) PositionIndicator(scalingLazyListState = listState)
+            if (listState != null && showPositionIndicator) PositionIndicator(scalingLazyListState = listState)
         },
     ) {
         content()

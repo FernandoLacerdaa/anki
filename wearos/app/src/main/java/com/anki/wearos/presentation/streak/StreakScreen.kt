@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
@@ -70,10 +71,14 @@ import java.util.Locale
  * The study streak, one swipe from the library — the same game as the phone, re-pitched for a
  * round 1.2" screen.
  *
+ * Built as a glance plus detail. The glance fills the first screen and needs no scrolling: today's
+ * goal count, the flame and number, the personal record, one tinted status pill, and the week. The
+ * detail — a new badge, the next milestone, the level, rest days — sits below the fold for the bezel.
+ * Everything used to be one list that never fit, so the level ran under the page dots.
+ *
  * The daily goal is the screen's own edge: an arc around the bezel that fills with each lesson, the
  * way activity rings do. On a round watch that is the most glanceable place there is, and it costs
- * no room in the middle. Inside: the flame (same tiers and colours as the phone), the number, what
- * today needs, the last seven days, and the level.
+ * no room in the middle.
  *
  * Centred throughout. On a round display, left-aligned content runs into the bezel; a centred column
  * reads as deliberate.
@@ -106,11 +111,15 @@ fun StreakScreen(
 }
 
 @Composable
-private fun StreakContent(streak: StreakDto, unlocked: AchievementDto?, unlockedCount: Int, active: Boolean) {
-    // A scrolling column rather than a fixed layout: it still fits on one screen at normal text size,
-    // but a student with large system fonts can scroll instead of losing the bottom of the page.
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 1)
-    AnkiScaffold(listState = listState) {
+internal fun StreakContent(streak: StreakDto, unlocked: AchievementDto?, unlockedCount: Int, active: Boolean) {
+    // Centred on the "best" caption, not the top: that puts the whole glance — goal, flame and
+    // number, status, the week — inside the circle at rest, between the time and the page dots.
+    // The detail (badge, milestone, level, rest days) sits below the fold for the bezel to reach.
+    // Still a scrolling list so that large system fonts scroll instead of losing the bottom.
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = GLANCE_CENTRE)
+    // No position indicator: the goal ring already owns the screen's edge, and the indicator was
+    // drawn straight on top of it.
+    AnkiScaffold(listState = listState, showPositionIndicator = false, timeAnchorItem = GLANCE_CENTRE) {
         Box(Modifier.fillMaxSize()) {
             EdgeGoalRing(streak.todayLessons, streak.dailyGoal, streak.goalMetToday)
             ScalingLazyColumn(
@@ -118,18 +127,22 @@ private fun StreakContent(streak: StreakDto, unlocked: AchievementDto?, unlocked
                 modifier = Modifier.fillMaxSize().rotaryScroll(listState, active),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(AnkiSpacing.tight),
+                // Barely any shrink: this is a glance screen, and Wear's default 0.7 made the week
+                // row and status visibly smaller than the number they belong to.
+                scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.9f, edgeAlpha = 0.6f),
             ) {
-                item {
-                    Text(
-                        "${streak.todayLessons}/${streak.dailyGoal} TODAY",
-                        style = MaterialTheme.typography.caption3,
-                        color = if (streak.goalMetToday) AnkiPalette.success else MaterialTheme.colors.onSurfaceVariant,
-                    )
-                }
+                // --- The glance ---
+                item { GoalCaption(streak) }
                 item { Hero(streak) }
-                item { TodayLine(streak) }
-                if (unlocked != null) item { UnlockedChip(unlocked, unlockedCount) }
+                item { RecordCaption(streak) }
+                item { StatusPill(streak) }
                 item { WeekRow(streak.days.takeLast(7)) }
+                // Room for the page dots: without it the first detail line peeked out underneath
+                // them, and the glance ended in a collision instead of at the week.
+                item { Spacer(Modifier.height(FOLD_GAP)) }
+                // --- Below the fold ---
+                if (unlocked != null) item { UnlockedChip(unlocked, unlockedCount) }
+                item { MilestoneLine(streak) }
                 item { LevelLine(streak) }
                 item { RestDays(streak) }
             }
@@ -175,26 +188,73 @@ private fun EdgeGoalRing(done: Int, goal: Int, met: Boolean) {
     }
 }
 
+/** Labels the ring around the edge, which otherwise means nothing at a glance. */
+@Composable
+private fun GoalCaption(streak: StreakDto) {
+    Text(
+        "${streak.todayLessons.coerceAtMost(99)}/${streak.dailyGoal} TODAY",
+        style = MaterialTheme.typography.caption3.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp),
+        color = if (streak.goalMetToday) AnkiPalette.success else MaterialTheme.colors.onSurfaceVariant,
+    )
+}
+
 @Composable
 private fun Hero(streak: StreakDto) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.semantics { contentDescription = "${streak.current} day streak" },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Flame(streak.flame, 30.dp)
-            Text(
-                streak.current.toString(),
-                style = MaterialTheme.typography.title3.copy(fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
-                color = if (streak.current > 0) MaterialTheme.colors.onSurface else MaterialTheme.colors.onSurfaceVariant,
-            )
-        }
+        Flame(streak.flame, 34.dp)
         Text(
-            if (streak.longest > 0) "day streak · best ${streak.longest}" else "day streak",
-            style = MaterialTheme.typography.caption2,
-            color = MaterialTheme.colors.onSurfaceVariant,
+            streak.current.toString(),
+            style = MaterialTheme.typography.title3.copy(fontSize = 46.sp, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold),
+            color = if (streak.current > 0) MaterialTheme.colors.onSurface else MaterialTheme.colors.onSurfaceVariant,
         )
     }
+}
+
+/** The personal record, framed to pull: while you are on your best run it says so; otherwise it
+ * names the number to beat. */
+@Composable
+private fun RecordCaption(streak: StreakDto) {
+    val onRecord = streak.current > 1 && streak.current >= streak.longest
+    Text(
+        when {
+            onRecord -> "day streak · your best yet"
+            streak.longest > streak.current -> "day streak · best ${streak.longest}"
+            else -> "day streak"
+        },
+        style = MaterialTheme.typography.caption2,
+        color = if (onRecord) GamePalette.flame(streak.flame).first else MaterialTheme.colors.onSurfaceVariant,
+    )
+}
+
+/**
+ * What today needs, as one tinted pill — the line a glance is for. Its colour carries the meaning
+ * before the words are read: green is done, ember is at stake, violet is an invitation.
+ */
+@Composable
+private fun StatusPill(streak: StreakDto) {
+    val repair = streak.repair
+    val (color, text) = when {
+        repair != null -> GamePalette.ember to "Win back ${repair.atStake} days · ${repair.done}/${repair.needed}"
+        streak.goalMetToday -> AnkiPalette.success to "Goal complete"
+        streak.studiedToday -> AnkiPalette.success to "Streak safe · ${streak.dailyGoal - streak.todayLessons} to goal"
+        streak.current > 0 -> GamePalette.ember to "Keep it alive today"
+        streak.longest > 0 -> AnkiPalette.violetSoft to "Start a new streak"
+        else -> AnkiPalette.violetSoft to "Start your first streak"
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.caption2.copy(fontWeight = FontWeight.Medium),
+        color = color,
+        maxLines = 1,
+        modifier = PaddingTop
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    )
 }
 
 private const val FLAME_OUTER =
@@ -236,46 +296,32 @@ private fun Flame(tier: String, size: Dp) {
     }
 }
 
-/** What today needs, in a few words — a watch line has room for one idea. */
-@Composable
-private fun TodayLine(streak: StreakDto) {
-    val repair = streak.repair
-    val (color, text) = when {
-        repair != null -> GamePalette.ember to "Win back ${repair.atStake} days · ${repair.done}/${repair.needed}"
-        streak.goalMetToday -> AnkiPalette.success to "Goal complete"
-        streak.studiedToday -> AnkiPalette.success to "Streak safe today"
-        streak.current > 0 -> GamePalette.ember to "Keep it alive today"
-        else -> MaterialTheme.colors.onSurfaceVariant to "Start a streak today"
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AnkiSpacing.inner),
-        modifier = PaddingTop,
-    ) {
-        AccentDot(color = color, size = 5.dp)
-        Text(text, style = MaterialTheme.typography.caption2, color = if (repair != null) GamePalette.ember else MaterialTheme.colors.onSurfaceVariant)
-    }
-}
-
-/** Something new was earned. The watch announces it; the phone plays the moment. */
+/** Something new was earned. The watch announces it — what, and that it's new — and the phone plays
+ * the moment and marks it seen, so the watch never consumes it. */
 @Composable
 private fun UnlockedChip(a: AchievementDto, count: Int) {
     val tint = GamePalette.medal(a.tier)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = PaddingTop
-            .clip(RoundedCornerShape(50))
-            .background(tint.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(tint.copy(alpha = 0.12f))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
         Text(
-            if (count > 1) "$count new badges" else a.title,
-            style = MaterialTheme.typography.caption2.copy(fontWeight = FontWeight.Medium),
+            if (count > 1) "NEW BADGES" else "NEW BADGE",
+            style = MaterialTheme.typography.caption3.copy(fontSize = 10.sp, letterSpacing = 0.8.sp),
             color = tint,
-            maxLines = 1,
         )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
+            Text(
+                if (count > 1) "${a.title} +${count - 1}" else a.title,
+                style = MaterialTheme.typography.caption2.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colors.onSurface,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -316,6 +362,32 @@ private fun DayCell(day: StreakDayDto) {
             else -> base.background(AnkiPalette.surfaceRaised.copy(alpha = 0.5f))
         }.semantics { contentDescription = "${day.date}: ${day.state}" },
     )
+}
+
+/** The next milestone and how close it is, in the flame's colour — the bar that is always partly
+ * full, which is the point: a goal in sight pulls harder than one out of view. */
+@Composable
+private fun MilestoneLine(streak: StreakDto) {
+    val next = streak.nextMilestone ?: return
+    val from = streak.lastMilestone ?: 0
+    val color = if (streak.flame == "out") MaterialTheme.colors.onSurfaceVariant else GamePalette.flame(streak.flame).first
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = PaddingTop.width(116.dp)) {
+        Text("NEXT MILESTONE", style = MaterialTheme.typography.caption3, color = MaterialTheme.colors.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        ProgressTrack(
+            progress = (streak.current - from).toFloat() / (next - from).coerceAtLeast(1),
+            height = 3.dp,
+            color = color,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(3.dp))
+        val left = next - streak.current
+        Text(
+            "$next days · $left to go",
+            style = MaterialTheme.typography.caption3.copy(fontSize = 10.sp),
+            color = MaterialTheme.colors.onSurfaceVariant,
+        )
+    }
 }
 
 /** The level, which only ever goes up — the counterweight to a streak that can be lost. */
@@ -381,6 +453,12 @@ private fun intensity(count: Int): Float = when {
     count >= 3 -> 0.72f
     else -> 0.45f
 }
+
+/** The item the page opens centred on — the "best" caption, which puts the whole glance in view. */
+private const val GLANCE_CENTRE = 2
+
+/** Empty space between the glance and the detail below it, sized to clear the page dots. */
+private val FOLD_GAP = 30.dp
 
 private val CELL_SIZE = 16.dp
 private val CELL_GAP = 5.dp
