@@ -187,10 +187,7 @@
   .cell.today { box-shadow: inset 0 0 0 1.5px var(--accent); }
   .cell.missed { background: rgba(44, 44, 51, 0.55); }
   .cell.before { background: rgba(31, 31, 36, 0.5); }
-  .streak-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; font-size: 12.5px; color: var(--muted); gap: 12px; flex-wrap: wrap; }
-  .pips { display: inline-flex; gap: 4px; margin-right: 8px; vertical-align: middle; }
-  .pip { width: 9px; height: 9px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--track); }
-  .pip.held { background: var(--violet-soft); box-shadow: none; }
+  .streak-foot { display: flex; justify-content: flex-end; align-items: center; margin-top: 18px; font-size: 12.5px; color: var(--muted); gap: 12px; flex-wrap: wrap; }
 
   .level-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .level-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -460,16 +457,11 @@
       return el("div", { class: "cell " + cls, title: d.date + " · " + d.state + (d.count ? " · " + plural(d.count, "lesson") : "") });
     });
 
-    var pips = el("span", { class: "pips" }, Array.apply(null, Array(s.max_rest_days)).map(function (_, i) {
-      return el("span", { class: "pip" + (i < s.rest_days ? " held" : "") });
-    }));
-    var restText = s.rest_days >= s.max_rest_days
-      ? "Rest days · " + s.rest_days + " of " + s.max_rest_days
-      : "Rest days · next in " + s.next_rest_day_in;
-    var foot = el("div", { class: "streak-foot" }, [
-      el("span", null, [pips, document.createTextNode(restText)]),
-      s.longest > 0 ? el("span", { text: "Best · " + plural(s.longest, "day") }) : null,
-    ]);
+    // Rest days still cover an occasional missed day, but aren't counted here — the student didn't
+    // want the counter. A covered day shows only as a hollow square in the strip above.
+    var foot = s.longest > 0
+      ? el("div", { class: "streak-foot" }, [el("span", { text: "Best · " + plural(s.longest, "day") })])
+      : null;
 
     return el("div", { class: "card" }, [
       top, picker,

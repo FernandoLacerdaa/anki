@@ -73,7 +73,7 @@ import java.util.Locale
  *
  * Built as a glance plus detail. The glance fills the first screen and needs no scrolling: today's
  * goal count, the flame and number, the personal record, one tinted status pill, and the week. The
- * detail — a new badge, the next milestone, the level, rest days — sits below the fold for the bezel.
+ * detail — a new badge, the next milestone, the level — sits below the fold for the bezel.
  * Everything used to be one list that never fit, so the level ran under the page dots.
  *
  * The daily goal is the screen's own edge: an arc around the bezel that fills with each lesson, the
@@ -114,7 +114,7 @@ fun StreakScreen(
 internal fun StreakContent(streak: StreakDto, unlocked: AchievementDto?, unlockedCount: Int, active: Boolean) {
     // Centred on the "best" caption, not the top: that puts the whole glance — goal, flame and
     // number, status, the week — inside the circle at rest, between the time and the page dots.
-    // The detail (badge, milestone, level, rest days) sits below the fold for the bezel to reach.
+    // The detail (badge, milestone, level) sits below the fold for the bezel to reach.
     // Still a scrolling list so that large system fonts scroll instead of losing the bottom.
     val listState = rememberScalingLazyListState(initialCenterItemIndex = GLANCE_CENTRE)
     // No position indicator: the goal ring already owns the screen's edge, and the indicator was
@@ -144,7 +144,6 @@ internal fun StreakContent(streak: StreakDto, unlocked: AchievementDto?, unlocke
                 if (unlocked != null) item { UnlockedChip(unlocked, unlockedCount) }
                 item { MilestoneLine(streak) }
                 item { LevelLine(streak) }
-                item { RestDays(streak) }
             }
         }
     }
@@ -409,35 +408,6 @@ private fun LevelLine(streak: StreakDto) {
         Text(
             "${level.xpToNext} XP to next",
             style = MaterialTheme.typography.caption3.copy(fontSize = 10.sp),
-            color = MaterialTheme.colors.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun RestDays(streak: StreakDto) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AnkiSpacing.inner),
-        modifier = PaddingTop.padding(bottom = 14.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(streak.maxRestDays) { index ->
-                val held = index < streak.restDays
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .then(
-                            if (held) Modifier.background(AnkiPalette.violetSoft)
-                            else Modifier.border(1.dp, AnkiPalette.track, RoundedCornerShape(2.dp)),
-                        ),
-                )
-            }
-        }
-        Text(
-            if (streak.restDays >= streak.maxRestDays) "Rest days full" else "Rest day in ${streak.nextRestDayIn}",
-            style = MaterialTheme.typography.caption3,
             color = MaterialTheme.colors.onSurfaceVariant,
         )
     }

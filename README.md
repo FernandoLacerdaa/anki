@@ -1075,3 +1075,20 @@ share is `RenderHarness.kt`. Watch tests: 20 passing. The APK builds.
   above one can look odd at first glance.
 - **No Wear OS Tile yet.** A streak tile in the watch's tile carousel — visible without opening the
   app — is the most watch-native next step.
+
+## Rest days, no longer shown
+
+The student didn't like the rest-days counter, so it is gone from all three clients — the two pips
+and "Rest days · next in 7" on the phone's streak card and `/dashboard`, and "Rest day in 4" on the
+watch's streak page. The phone and web footer now holds only "Best · N days".
+
+Only the UI changed. The rule itself is untouched: one rest day earned per seven studied, at most two,
+spent automatically to cover a missed day (`app/engagement/streak.py`). A covered day still appears in
+the activity strip as a hollow square, because that is history rather than a counter.
+
+Verified: phone and watch build; watch tests 20 passing, with the streak render checked (the detail
+below the fold now ends at the level); `/dashboard` checked in the browser; backend 323 passing.
+
+**Known limitation:** with the counter gone, nothing explains why a missed day sometimes doesn't break
+the streak — the hollow square is the only trace. If that ever confuses, the honest fixes are a one-line
+tooltip on that square, or removing the rule as well.

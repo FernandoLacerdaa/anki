@@ -55,8 +55,9 @@ import java.time.LocalTime
  *   few more and shows how close you are. Daily goals lifted Duolingo's DAU by 25%.
  * - REPAIR turns the worst moment — a broken streak, after which 30-day retention drops 40% — into an
  *   offer: three lessons today and yesterday is forgiven.
- * - REST DAYS stay, framed as something you hold. Two is the cap because two beat one, and three
- *   beat two by nothing.
+ * - REST DAYS still quietly cover an occasional missed day (earned, at most two), but the card no
+ *   longer counts them: the student didn't want the counter. A covered day shows only as a hollow
+ *   square in the strip.
  */
 @Composable
 fun StreakCard(streak: StreakDto, onSetGoal: (Int) -> Unit) {
@@ -121,20 +122,14 @@ fun StreakCard(streak: StreakDto, onSetGoal: (Int) -> Unit) {
         Spacer(Modifier.height(AnkiSpacing.sectionGap))
         ActivityStrip(streak.days)
 
-        Spacer(Modifier.height(AnkiSpacing.sectionGap))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RestDays(streak)
-            if (streak.longest > 0) {
-                Text(
-                    "Best · ${days(streak.longest)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        if (streak.longest > 0) {
+            Spacer(Modifier.height(AnkiSpacing.sectionGap))
+            Text(
+                "Best · ${days(streak.longest)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.End),
+            )
         }
     }
 }
@@ -275,38 +270,6 @@ private fun intensity(count: Int): Float = when {
     count >= 6 -> 1.0f
     count >= 3 -> 0.72f
     else -> 0.45f
-}
-
-@Composable
-private fun RestDays(streak: StreakDto) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AnkiSpacing.inner)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(streak.maxRestDays) { index ->
-                val held = index < streak.restDays
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .then(
-                            if (held) {
-                                Modifier.background(AnkiPalette.violetSoft)
-                            } else {
-                                Modifier.border(1.dp, AnkiPalette.track, RoundedCornerShape(3.dp))
-                            },
-                        ),
-                )
-            }
-        }
-        Text(
-            if (streak.restDays >= streak.maxRestDays) {
-                "Rest days · ${streak.restDays} of ${streak.maxRestDays}"
-            } else {
-                "Rest days · next in ${streak.nextRestDayIn}"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 private fun days(n: Int) = if (n == 1) "1 day" else "$n days"
