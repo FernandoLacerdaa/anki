@@ -2,15 +2,20 @@ package com.anki.wearos.presentation.content
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.wear.compose.material.MaterialTheme
 import com.anki.wearos.data.api.dto.NotificationDto
 import com.anki.wearos.data.api.dto.TeachingBlockDto
 import com.anki.wearos.presentation.RoundWatch
@@ -52,17 +57,20 @@ class LessonRenderTest {
         var current by mutableStateOf(lessons.first())
         compose.setContent {
             AnkiWearTheme {
-                // Keyed so each lesson starts from the top with its own list state.
-                key(current.third.id) {
-                    LessonContent(
-                        notification = current.third,
-                        submitting = false,
-                        spaceTitle = current.second,
-                        canContinue = true,
-                        onSkip = {},
-                        onContinue = {},
-                        onRespond = {},
-                    )
+                // The screen's ground, exactly as MainActivity paints it.
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
+                    // Keyed so each lesson starts from the top with its own list state.
+                    key(current.third.id) {
+                        LessonContent(
+                            notification = current.third,
+                            submitting = false,
+                            spaceTitle = current.second,
+                            canContinue = true,
+                            onSkip = {},
+                            onContinue = {},
+                            onRespond = {},
+                        )
+                    }
                 }
             }
         }

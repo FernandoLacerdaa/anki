@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Anki — Progress</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%238b7cf6%22/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ff6b5b%22/%3E%3C/svg%3E" />
 <style>
   /*
    * The same identity as the phone and watch apps: near-black ground, charcoal cards, one violet
@@ -16,17 +16,17 @@
    * shows progress per subject: three counts and three short lists, no graph.
    */
   :root {
-    --ink: #0a0a0b;
-    --surface: #161619;
-    --raised: #1f1f24;
-    --on-ink: #f4f4f6;
-    --muted: #9a9aa2;
-    --track: #2c2c33;
+    --ink: #14213d;
+    --surface: #1c2c4d;
+    --raised: #25365a;
+    --on-ink: #f4ede0;
+    --muted: #b3afa6;
+    --track: #2f4068;
     --hairline: rgba(255, 255, 255, 0.10);
-    --accent: #8b7cf6;
-    --violet-soft: #b9aef9;
+    --accent: #ff6b5b;
+    --violet-soft: #ffa99f;
     --success: #6fcf8b;
-    --danger: #e06c75;
+    --danger: #e5484d;
   }
   * { box-sizing: border-box; }
   body {
@@ -125,7 +125,7 @@
      up, and achievements. Colour is reserved for what has been earned — anything not yet earned is
      grey, so colour on this page always means "you did this". */
   :root {
-    --out: #3a3a42; --out-core: #2c2c33;
+    --out: #3a4b70; --out-core: #2f4068;
     --ember: #ff8a3d; --ember-core: #ffd29a;
     --blaze: #8b7cf6; --blaze-core: #d6cffd;
     --gold: #f2c14e; --gold-core: #fff1c4;
@@ -179,19 +179,19 @@
 
   .strip { display: grid; grid-template-columns: repeat(7, 18px); gap: 5px; margin-top: 8px; }
   .cell { width: 18px; height: 18px; border-radius: 5px; }
-  .cell.studied-1 { background: rgba(185, 174, 249, 0.45); }
-  .cell.studied-2 { background: rgba(185, 174, 249, 0.72); }
+  .cell.studied-1 { background: rgba(255, 169, 159, 0.45); }
+  .cell.studied-2 { background: rgba(255, 169, 159, 0.72); }
   .cell.studied-3 { background: var(--violet-soft); }
-  .cell.rested { box-shadow: inset 0 0 0 1.5px rgba(185, 174, 249, 0.55); }
+  .cell.rested { box-shadow: inset 0 0 0 1.5px rgba(255, 169, 159, 0.55); }
   .cell.repaired { box-shadow: inset 0 0 0 1.5px rgba(255, 138, 61, 0.75); }
   .cell.today { box-shadow: inset 0 0 0 1.5px var(--accent); }
-  .cell.missed { background: rgba(44, 44, 51, 0.55); }
-  .cell.before { background: rgba(31, 31, 36, 0.5); }
+  .cell.missed { background: rgba(47, 64, 104, 0.55); }
+  .cell.before { background: rgba(37, 54, 90, 0.5); }
   .streak-foot { display: flex; justify-content: flex-end; align-items: center; margin-top: 18px; font-size: 12.5px; color: var(--muted); gap: 12px; flex-wrap: wrap; }
 
   .level-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .level-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .level-num { width: 38px; height: 38px; border-radius: 12px; background: rgba(139, 124, 246, 0.16); color: var(--violet-soft); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; }
+  .level-num { width: 38px; height: 38px; border-radius: 12px; background: rgba(255, 107, 91, 0.16); color: var(--violet-soft); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; }
   .xp { font-size: 14px; font-weight: 500; color: var(--violet-soft); font-variant-numeric: tabular-nums; }
 
   .section-head { display: flex; justify-content: space-between; align-items: baseline; }
@@ -214,12 +214,12 @@
 
   /* The moment an achievement is earned. Celebration is proportional: a burst and a pop, once, then
      out of the way — and nothing moves at all for anyone who has asked for reduced motion. */
-  .celebrate { position: fixed; inset: 0; background: rgba(10, 10, 11, 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .celebrate { position: fixed; inset: 0; background: rgba(20, 33, 61, 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
   .celebrate-card { position: relative; overflow: hidden; background: var(--surface); border-radius: 22px; padding: 34px 24px 22px; width: min(320px, 100%); text-align: center; animation: rise 450ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
   .celebrate-card .medal { width: 88px; height: 88px; margin-bottom: 18px; animation: pop 700ms 100ms both cubic-bezier(0.2, 0.9, 0.3, 1.4); }
   .celebrate-card .medal svg { width: 40px; height: 40px; }
   .celebrate-card h2 { font-size: 21px; font-weight: 600; margin: 4px 0 4px; }
-  .celebrate-card button { margin-top: 22px; width: 100%; background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
+  .celebrate-card button { margin-top: 22px; width: 100%; background: var(--accent); color: var(--ink); border: 0; border-radius: 12px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
   .spark { position: absolute; left: 50%; top: 78px; width: 6px; height: 6px; border-radius: 2px; transform: translate(-50%, -50%) rotate(var(--a)) translate(0); animation: burst 900ms 150ms ease-out forwards; opacity: 0; }
   @keyframes burst { 0% { opacity: 1; } 100% { transform: translate(-50%, -50%) rotate(var(--a)) translate(118px); opacity: 0; } }
   @keyframes pop { 0% { transform: scale(0.3); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }

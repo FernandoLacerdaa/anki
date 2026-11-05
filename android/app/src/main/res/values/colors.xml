@@ -5,6 +5,6 @@
     <!-- Mirrors presentation/theme/Color.kt's Ink. Used by the launch theme so the window is
          already the app's background before Compose draws its first frame — otherwise the app
          opens with a white flash, which is the cheapest possible way to look unfinished. -->
-    <color name="anki_ink">#FF0A0A0B</color>
-    <color name="anki_on_ink">#FFF4F4F6</color>
+    <color name="anki_ink">#FF14213D</color>
+    <color name="anki_on_ink">#FFF4EDE0</color>
 </resources>

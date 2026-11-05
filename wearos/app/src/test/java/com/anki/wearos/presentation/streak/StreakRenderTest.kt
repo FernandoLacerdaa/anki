@@ -3,6 +3,7 @@ package com.anki.wearos.presentation.streak
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material.HorizontalPageIndicator
+import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PageIndicatorState
 import com.anki.wearos.data.api.dto.AchievementDto
 import com.anki.wearos.data.api.dto.LevelDto
@@ -57,7 +59,7 @@ class StreakRenderTest(private val state: State) {
     fun rendersTheStreakPage() {
         compose.setContent {
             AnkiWearTheme {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
                     StreakContent(state.streak, state.unlocked, state.unlockedCount, active = true)
                     // Exactly as HomePager draws it: the streak is page 2 of 2.
                     HorizontalPageIndicator(
