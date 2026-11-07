@@ -1119,3 +1119,58 @@ checked in the browser with real data.
 - **Not seen on a device.** Neither the phone nor the watch was attached when this was built, so the
   palette and the swipe were checked in renders and tests only.
 - **Code comments still say "violet"** in places, describing the old accent.
+
+## Accounts, the watch signed in by a code, and per-user limits
+
+Every user shares one AI provider key, so before the app can have more than one user it needs to
+know who is asking, keep their data apart, and cap what each one can spend.
+
+**Sign-in.** Email and password, created in the phone app (`POST /api/v1/auth/signup`, `/signin`,
+`/signout`). Passwords are hashed with scrypt from the standard library; each signed-in device gets a
+random token of its own, stored on the server only as a SHA-256, so any device can be signed out
+from the phone and a password change signs out every other device. A device stays signed in while it
+is used at least every 60 days. Ten wrong passwords lock that email for 15 minutes. The web pages
+(`/dashboard`, `/upload`) sign in through a small shared `/auth.js`.
+
+**The watch never types.** Signed out, it shows a six-character code. You type it into the phone
+(Account → Your watch), and the watch — polling with a secret only it holds — collects its own
+session. Codes last ten minutes and are replaced on the watch by themselves.
+
+**One user never reaches another's data.** Every route that takes an id checks it belongs to the
+signed-in user and answers 404 otherwise — several (a document, its concepts and insights, a
+notification, an expansion) didn't check at all, which was harmless with one user. A test sweeps
+every API route and fails if any answers a signed-out request.
+
+**Per-user limits** (settings; 0 = unlimited): 10 uploads per rolling 30 days, 200 lessons per
+rolling day, 25 MB per file. A refusal is a 429 with a sentence the phone and watch show as-is ("You
+can upload again in 3 days"). Deleting a space doesn't refund its upload — its AI work was already
+paid for. Background jobs (expansion, pool warming, notifications) now run per user, and only for
+users seen in the last 14 days.
+
+**Deleting an account** (Play requires it): Account → Delete account, password confirmed. Every
+device is signed out at once; the data is purged in the background.
+
+**Forgot password:** "Forgot password?" on the phone's sign-in screen emails a six-digit code (15
+minutes, five guesses, single use, stored hashed); typing it with a new password signs every other
+device out. Asking for a code answers the same whether or not the email has an account. Email goes
+through `EMAIL_BACKEND`: `console` (default) writes it to the server log — read the code with
+`make logs` — and `smtp` sends it through any provider (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
+`SMTP_PASSWORD`, `EMAIL_FROM`).
+
+**Your existing library** belonged to `default@local`, which nobody can sign in as. After signing up
+in the phone app, run once: `make claim EMAIL=you@example.com`.
+
+Verified: backend 359 passing (36 new); phone and watch build; watch tests pass, with the pairing
+screen checked in its render; the full flow — sign-up, pairing a watch by code, account deletion
+cutting the watch off — run live against the real server with a throwaway account, then deleted.
+
+**Known limitations, stated rather than hidden:**
+- **The watch pairing hasn't been run on the watch itself** — it was rendered and the API flow was
+  run live; the phone's sign-in and sign-up were used on the real phone.
+- **No real email provider is configured.** Reset codes go to the server log until `EMAIL_BACKEND=smtp`
+  is set up with a provider.
+- **Sign-in throttles see one address behind Docker or a proxy** — every client arrives from the same
+  gateway IP, so the per-address limits are shared until the server trusts `X-Forwarded-For`.
+- **Throttles are in memory**, per API process — right for one instance, not for several.
+- **Tokens are in the apps' private storage**, not the Android Keystore.
+- **The existing library is moved by a command** (`make claim`), not in the app.

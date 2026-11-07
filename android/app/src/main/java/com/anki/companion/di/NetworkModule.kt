@@ -2,6 +2,7 @@ package com.anki.companion.di
 
 import com.anki.companion.BuildConfig
 import com.anki.companion.data.api.AnkiApiService
+import com.anki.companion.data.auth.AuthInterceptor
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Module
@@ -31,7 +32,8 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    fun provideOkHttpClient(auth: AuthInterceptor): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(auth)
         .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(5, TimeUnit.MINUTES)  // the upload itself: large PDFs on a weak connection

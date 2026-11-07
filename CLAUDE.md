@@ -200,8 +200,25 @@ thread needs the same treatment.
   table (earned + celebrated-yet) are stored. A "lesson" is a distinct content item per local day, so
   repeated taps can't farm XP. The flame tier is decided server-side so all three clients agree.
 
-- **Single-user MVP, no auth.** `app/core/default_user.py` returns/creates `default@local`. The schema
-  already supports multiple users.
+- **Accounts live in `app/accounts/`** — outside `app/pipeline/` (a test forbids the pipeline importing
+  it): sign-in decides whose data a request may touch, never what is taught. Email + password (stdlib
+  scrypt), one revocable `auth_sessions` row per device holding a SHA-256 of a random token. Every
+  `/api/v1` route except sign-up, sign-in and the watch's pairing calls requires a session — declared
+  on the router as a backstop, and swept by `test_every_api_route_…`. The watch never types: it shows
+  a code (`watch_pairings`) that the signed-in phone confirms, then polls for its own token. A
+  forgotten password is reset with a six-digit emailed code (`password_resets`, hashed, 15 minutes,
+  five guesses); `EMAIL_BACKEND=console` (default) writes the email to the server log instead of
+  sending it, `smtp` sends it (`SMTP_*` settings, `app/core/email/`).
+- **Every id in a URL goes through `app/accounts/ownership.py`** (`owned_space`, `owned_concept`,
+  `owned_notification`, `owned_expansion`), which answers 404 for another user's row. A new route that
+  takes an id and skips this is a data leak between users.
+- **Per-user limits** (`app/accounts/limits.py`): uploads per rolling 30 days, lessons per rolling day,
+  max upload size — all settings, 0 = unlimited. `charge()` runs before the expensive work and 429s
+  with a sentence the clients show as-is. Background jobs only run for users seen in the last
+  `BACKGROUND_ACTIVE_DAYS`. In-memory sign-in throttles (`throttle.py`) assume one API process.
+- **Tests:** `client` signs every request in as `default@local` (what the older tests seed);
+  `auth_client` uses real tokens. Code that runs on a worker thread with its own `SessionLocal` must be
+  monkeypatched in `_make_client`, as `app.accounts.deletion` is.
 - **Deletion is split**: `DELETE /study-spaces/{id}` marks + stamps `deleted_at` and returns 202
   instantly; a background task purges everything in one transaction that rolls back on failure, so a
   crash leaves the space marked-deleted-and-retryable, never half-gone.

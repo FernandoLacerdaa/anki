@@ -13,6 +13,9 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    # scrypt hash (app/auth/passwords.py). Null for an account nobody can sign in to — the local
+    # `default@local` user from before accounts existed, until its data is claimed (app/auth/claim.py).
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Lessons per day that close the daily goal ring (1 Casual / 3 Regular / 5 Serious / 10 Intense).

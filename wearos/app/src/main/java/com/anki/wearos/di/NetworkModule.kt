@@ -2,6 +2,7 @@ package com.anki.wearos.di
 
 import com.anki.wearos.BuildConfig
 import com.anki.wearos.data.api.AnkiApiService
+import com.anki.wearos.data.auth.AuthInterceptor
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Module
@@ -31,7 +32,8 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    fun provideOkHttpClient(auth: AuthInterceptor): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(auth)
         .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
         .build()
 

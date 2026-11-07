@@ -3,10 +3,12 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.core.default_user import get_or_create_default_user
+from app.accounts import limits
+from app.accounts.deps import get_current_user
+from app.accounts.ownership import owned_notification, owned_space
 from app.core.latex_render import render_latex, render_prose
 from app.core.queue.base import TaskQueue
-from app.db.models import ContentItem, NotificationQueueItem
+from app.db.models import ContentItem, NotificationQueueItem, User
 from app.dependencies import get_db, get_task_queue
 from app.pipeline.notification.engine import serve_next_notification
 from app.pipeline.notification.interactions import INTERACTION_TO_RESPONSE_TYPE, handle_interaction
@@ -58,6 +60,7 @@ def _to_response(db: Session, notification: NotificationQueueItem) -> Notificati
 async def generate(
     study_space_id: str = Query(..., description="The Study Space to teach from. Required — teaching is never cross-subject."),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
     task_queue: TaskQueue = Depends(get_task_queue),
 ) -> NotificationResponse:
     """"Teach me next." Precompute-first (IMPROVEMENTS.md): serves a pre-generated teaching
@@ -68,7 +71,8 @@ async def generate(
     `study_space_id` is required (NEW_STRUCTURE.MD §15): this endpoint used to accept no space and
     pick across every subject the student had uploaded. `/study-spaces/{id}/next` is the route the
     watch actually uses; this one remains for direct API use."""
-    user = get_or_create_default_user(db)
+    owned_space(db, study_space_id, user)
+    limits.charge(db, user, limits.LESSONS)
     notification = await serve_next_notification(db, user.id, study_space_id=study_space_id, task_queue=task_queue)
     if notification is None:
         raise HTTPException(status_code=404, detail="No eligible candidate right now")
@@ -76,8 +80,10 @@ async def generate(
 
 
 @router.get("/queued", response_model=list[NotificationResponse])
-async def list_queued(db: Session = Depends(get_db)) -> list[NotificationResponse]:
-    user = get_or_create_default_user(db)
+async def list_queued(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[NotificationResponse]:
     notifications = (
         db.query(NotificationQueueItem)
         .filter(NotificationQueueItem.user_id == user.id, NotificationQueueItem.status == "queued")
@@ -87,15 +93,20 @@ async def list_queued(db: Session = Depends(get_db)) -> list[NotificationRespons
 
 
 @router.get("/{notification_id}", response_model=NotificationResponse)
-async def get_notification(notification_id: str, db: Session = Depends(get_db)) -> NotificationResponse:
-    notification = db.get(NotificationQueueItem, notification_id)
-    if notification is None:
-        raise HTTPException(status_code=404, detail="Notification not found")
-    return _to_response(db, notification)
+async def get_notification(
+    notification_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> NotificationResponse:
+    return _to_response(db, owned_notification(db, notification_id, user))
 
 
 @router.post("/{notification_id}/skip", response_model=SkipResponse)
-async def skip(notification_id: str, db: Session = Depends(get_db)) -> SkipResponse:
+async def skip(
+    notification_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> SkipResponse:
     """"Not this — teach me the same material a different way" (OPUS Task 4).
 
     Distinct from `dismiss`: skipping is a request for another angle, not an exit. The next
@@ -103,10 +114,8 @@ async def skip(notification_id: str, db: Session = Depends(get_db)) -> SkipRespo
     available, a different *family* of strategy), served from the document's pre-generated pool
     when possible and generated on demand when not.
     """
-    user = get_or_create_default_user(db)
-    previous = db.get(NotificationQueueItem, notification_id)
-    if previous is None:
-        raise HTTPException(status_code=404, detail="Notification not found")
+    previous = owned_notification(db, notification_id, user)
+    limits.charge(db, user, limits.LESSONS)
     previous_item = db.get(ContentItem, previous.content_item_id)
     previous_strategy = previous_item.strategy if previous_item else None
 
@@ -136,7 +145,12 @@ async def skip(notification_id: str, db: Session = Depends(get_db)) -> SkipRespo
 
 
 @router.post("/{notification_id}/interact", response_model=InteractionResponse)
-async def interact(notification_id: str, request: InteractionRequest, db: Session = Depends(get_db)) -> InteractionResponse:
+async def interact(
+    notification_id: str,
+    request: InteractionRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> InteractionResponse:
     """The continuous learning loop's feedback half (FINAL_STEP Part 5): each interaction
     (teach_me_more / show_another_analogy) feeds back into the Student Model (Part 4) and returns a
     follow-up taught from a different angle. The vocabulary has been pared to just these two:
@@ -146,7 +160,8 @@ async def interact(notification_id: str, request: InteractionRequest, db: Sessio
     if request.interaction_type not in INTERACTION_TO_RESPONSE_TYPE:
         raise HTTPException(status_code=400, detail=f"Unknown interaction_type: {request.interaction_type}")
 
-    user = get_or_create_default_user(db)
+    owned_notification(db, notification_id, user)
+    limits.charge(db, user, limits.LESSONS)
     try:
         return await handle_interaction(db, user.id, notification_id, request.interaction_type)
     except ValueError as exc:

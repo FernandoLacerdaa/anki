@@ -3,7 +3,9 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.db.models import Concept, ContentItem, NotificationQueueItem
+from app.accounts.deps import get_current_user
+from app.accounts.ownership import owned_space
+from app.db.models import Concept, ContentItem, NotificationQueueItem, User
 from app.dependencies import get_db
 from app.pipeline.generation.opportunities import OPPORTUNITY_CONTENT_TYPE
 from app.pipeline.generation.strategies import get_strategy
@@ -13,7 +15,12 @@ router = APIRouter(prefix="/documents", tags=["insights"])
 
 
 @router.get("/{document_id}/insights", response_model=list[InsightResponse])
-async def list_document_insights(document_id: str, db: Session = Depends(get_db)) -> list[InsightResponse]:
+async def list_document_insights(
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[InsightResponse]:
+    owned_space(db, document_id, user, include_deleted=True)
     concept_ids = [concept_id for (concept_id,) in db.query(Concept.id).filter(Concept.document_id == document_id).all()]
     if not concept_ids:
         return []
@@ -43,10 +50,15 @@ async def list_document_insights(document_id: str, db: Session = Depends(get_db)
 
 
 @router.get("/{document_id}/opportunities", response_model=list[OpportunityResponse])
-async def list_document_opportunities(document_id: str, db: Session = Depends(get_db)) -> list[OpportunityResponse]:
+async def list_document_opportunities(
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[OpportunityResponse]:
     """Every teaching opportunity this document yielded (OPUS Task 3) — the pool the orchestrator
     selects from and Skip draws its next angle from, each tagged with the strategy behind it so
     the collection's diversity is inspectable rather than merely claimed."""
+    owned_space(db, document_id, user, include_deleted=True)
     items = (
         db.query(ContentItem)
         .filter(ContentItem.document_id == document_id, ContentItem.content_type == OPPORTUNITY_CONTENT_TYPE)

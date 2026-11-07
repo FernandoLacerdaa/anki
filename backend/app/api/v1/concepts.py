@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.db.models import Concept, ConceptEdge
+from app.accounts.deps import get_current_user
+from app.accounts.ownership import owned_space
+from app.db.models import Concept, ConceptEdge, User
 from app.dependencies import get_db
 from app.schemas.concept import ConceptResponse, RelatedConceptEdge
 
@@ -10,7 +12,12 @@ router = APIRouter(prefix="/documents", tags=["concepts"])
 
 
 @router.get("/{document_id}/concepts", response_model=list[ConceptResponse])
-async def list_document_concepts(document_id: str, db: Session = Depends(get_db)) -> list[ConceptResponse]:
+async def list_document_concepts(
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[ConceptResponse]:
+    owned_space(db, document_id, user, include_deleted=True)
     concepts = db.query(Concept).filter(Concept.document_id == document_id).all()
     concept_ids = [c.id for c in concepts]
 

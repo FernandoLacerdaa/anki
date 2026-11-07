@@ -31,6 +31,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.anki.companion.presentation.account.AccountScreen
 import com.anki.companion.presentation.library.LibraryScreen
 import com.anki.companion.presentation.progress.ProgressScreen
 import com.anki.companion.presentation.theme.AnkiPalette
@@ -40,13 +41,14 @@ import com.anki.companion.presentation.theme.AnkiSpacing
 private data class Tab(val route: String, val label: String)
 
 /**
- * Two tabs. There used to be a third, "Add", which was the only place documents could be uploaded —
+ * Three tabs. There was once an "Add" tab, which was the only place documents could be uploaded —
  * one tap away from where they actually live. Adding now happens inside the Library, at the level
- * the document belongs to, so the tab had nothing left to do.
+ * the document belongs to. Account holds what isn't studying: the allowance, the watch, sign-out.
  */
 private val TABS = listOf(
     Tab(Routes.LIBRARY, "Library"),
     Tab(Routes.PROGRESS, "Progress"),
+    Tab(Routes.ACCOUNT, "Account"),
 )
 
 private object Routes {
@@ -54,6 +56,7 @@ private object Routes {
     const val FOLDER = "folder/{folderId}"
     const val PROGRESS = "progress"
     const val SUBJECT = "progress/{studySpaceId}"
+    const val ACCOUNT = "account"
 
     fun folder(id: String) = "folder/${android.net.Uri.encode(id)}"
     fun subject(id: String) = "progress/${android.net.Uri.encode(id)}"
@@ -119,6 +122,7 @@ fun AnkiNavHost(navController: NavHostController = rememberNavController()) {
             ) {
                 ProgressScreen(onOpenSubject = {}, onBack = { navController.popBackStack() })
             }
+            composable(Routes.ACCOUNT) { AccountScreen() }
         }
     }
 }
@@ -127,7 +131,7 @@ fun AnkiNavHost(navController: NavHostController = rememberNavController()) {
  * The tab bar, built rather than inherited.
  *
  * Material's `NavigationBar` draws a filled pill behind the selected label and reserves space for
- * icons whether or not you supply them, which with three text-only tabs looks like a component
+ * icons whether or not you supply them, which with text-only tabs looks like a component
  * someone forgot to finish. This is the same three targets with a different signal: a short accent
  * rule above the active label, and weight plus colour carrying the rest. Everything else is
  * negative space.

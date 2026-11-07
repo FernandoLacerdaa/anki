@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.default_user import get_or_create_default_user
-from app.db.models import Document, Folder
+from app.accounts.deps import get_current_user
+from app.db.models import Document, Folder, User
 from app.dependencies import get_db
 from app.schemas.folder import FolderCreate, FolderRename, FolderResponse
 
@@ -27,9 +27,8 @@ def _counts(db: Session, user_id: str) -> dict[str, int]:
 
 
 @router.get("", response_model=list[FolderResponse])
-async def list_folders(db: Session = Depends(get_db)) -> list[FolderResponse]:
+async def list_folders(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[FolderResponse]:
     """Every shelf, newest last, with how many spaces sit on each."""
-    user = get_or_create_default_user(db)
     counts = _counts(db, user.id)
     folders = (
         db.query(Folder)
@@ -49,8 +48,11 @@ async def list_folders(db: Session = Depends(get_db)) -> list[FolderResponse]:
 
 
 @router.post("", response_model=FolderResponse, status_code=201)
-async def create_folder(request: FolderCreate, db: Session = Depends(get_db)) -> FolderResponse:
-    user = get_or_create_default_user(db)
+async def create_folder(
+    request: FolderCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> FolderResponse:
     name = request.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="A folder needs a name")
@@ -63,8 +65,12 @@ async def create_folder(request: FolderCreate, db: Session = Depends(get_db)) ->
 
 
 @router.patch("/{folder_id}", response_model=FolderResponse)
-async def rename_folder(folder_id: str, request: FolderRename, db: Session = Depends(get_db)) -> FolderResponse:
-    user = get_or_create_default_user(db)
+async def rename_folder(
+    folder_id: str,
+    request: FolderRename,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> FolderResponse:
     folder = db.get(Folder, folder_id)
     if folder is None or folder.user_id != user.id:
         raise HTTPException(status_code=404, detail="Folder not found")
@@ -84,7 +90,7 @@ async def rename_folder(folder_id: str, request: FolderRename, db: Session = Dep
 
 
 @router.delete("/{folder_id}", status_code=204)
-async def delete_folder(folder_id: str, db: Session = Depends(get_db)) -> None:
+async def delete_folder(folder_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> None:
     """Removes the shelf. The books stay.
 
     Deleting a folder unfiles its Study Spaces rather than deleting them — destructive-by-
@@ -92,7 +98,6 @@ async def delete_folder(folder_id: str, db: Session = Depends(get_db)) -> None:
     material because a shelf looked empty. Deleting the material itself is a separate, explicit
     act (DELETE /study-spaces/{id}), which asks for confirmation in the UI.
     """
-    user = get_or_create_default_user(db)
     folder = db.get(Folder, folder_id)
     if folder is None or folder.user_id != user.id:
         raise HTTPException(status_code=404, detail="Folder not found")

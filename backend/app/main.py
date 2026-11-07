@@ -58,6 +58,12 @@ def create_app() -> FastAPI:
         design, but it has never been built, which left no usable upload path at all."""
         return FileResponse(STATIC_DIR / "upload.html", headers=_REVALIDATE)
 
+    @app.get("/auth.js")
+    async def auth_script() -> FileResponse:
+        """Sign-in for the two pages above: adds the saved token to their API calls and shows a
+        sign-in card when there isn't one (see static/auth.js)."""
+        return FileResponse(STATIC_DIR / "auth.js", media_type="text/javascript", headers=_REVALIDATE)
+
     @app.exception_handler(OperationalError)
     async def operational_error_handler(_request: Request, exc: OperationalError) -> JSONResponse:
         """Database contention is a retry-able condition, not a bug in the caller's request.
@@ -83,7 +89,7 @@ def create_app() -> FastAPI:
     async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
         """Guarantees every error from this API is JSON. Starlette's default 500 is plain text,
         so a browser client doing `response.json()` reports a parse error rather than the
-        failure. The detail stays generic — this API has no auth, and exception text can leak
+        failure. The detail stays generic — exception text can leak
         connection strings and file paths (the same reasoning as /ready)."""
         logger.error("request.unhandled_exception", error=str(exc), error_type=type(exc).__name__)
         return JSONResponse(status_code=500, content={"detail": "Internal server error."})

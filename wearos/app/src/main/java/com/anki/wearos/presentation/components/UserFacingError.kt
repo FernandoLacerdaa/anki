@@ -34,8 +34,15 @@ fun Throwable.toUserFacing(): UserFacingError = when (this) {
     )
 
     is HttpException -> when (code()) {
+        // A per-user limit: the server's own sentence says which, and when it resets. Retrying
+        // now would only be refused again.
+        429 -> UserFacingError(
+            title = "That's enough for today",
+            detail = serverDetail() ?: "You've reached your lesson limit. Come back later.",
+            retryable = false,
+        )
         // The backend is busy (a document is being processed) — genuinely worth retrying.
-        503, 429 -> UserFacingError(
+        503 -> UserFacingError(
             title = "Busy for a moment",
             detail = "Your library is still thinking. Try again shortly.",
         )
@@ -66,3 +73,9 @@ fun Throwable.toUserFacing(): UserFacingError = when (this) {
         detail = "Try again in a moment.",
     )
 }
+
+/** The backend's `detail` — written to be shown to a person, as with the limits. */
+private fun HttpException.serverDetail(): String? = runCatching {
+    val body = response()?.errorBody()?.string() ?: return null
+    org.json.JSONObject(body).opt("detail") as? String
+}.getOrNull()?.takeIf { it.isNotBlank() }

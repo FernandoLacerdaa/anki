@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
-from app.core.default_user import get_or_create_default_user
+from app.accounts import limits
+from app.accounts.deps import get_current_user
+from app.accounts.ownership import owned_space
 from app.core.time_utils import ensure_aware
 from app.core.queue.base import TaskQueue
-from app.db.models import Concept, Document, Folder, ReviewState
+from app.db.models import Concept, Document, Folder, ReviewState, User
 from app.dependencies import get_db, get_task_queue
 from app.pipeline.notification.engine import serve_next_notification
 from app.pipeline.orchestrator.orchestrator import OrchestratorDecision, rank_candidates, select_next
@@ -71,11 +73,13 @@ def _card(document: Document, mastery_total: float) -> StudySpaceCard:
 
 
 @router.get("", response_model=list[StudySpaceCard])
-async def list_study_spaces(db: Session = Depends(get_db)) -> list[StudySpaceCard]:
+async def list_study_spaces(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[StudySpaceCard]:
     """The Study Library (IMPROVEMENTS.md) — one lightweight card per space. No graph, no
     concepts, no previews: a single indexed query over the documents table, tiny payload, so the
     watch opens into it instantly. Soft-deleted spaces are excluded."""
-    user = get_or_create_default_user(db)
     documents = (
         db.query(Document)
         .filter(Document.user_id == user.id, Document.deleted_at.is_(None))
@@ -94,14 +98,15 @@ async def list_study_spaces(db: Session = Depends(get_db)) -> list[StudySpaceCar
 
 
 @router.get("/{study_space_id}", response_model=StudySpaceDetail)
-async def get_study_space(study_space_id: str, db: Session = Depends(get_db)) -> StudySpaceDetail:
+async def get_study_space(
+    study_space_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> StudySpaceDetail:
     """This Study Space's home (NEW_STRUCTURE.MD §21): where the student is in THIS subject, and
     what it would teach next. Every number here is derived from this space's own concepts."""
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    document = owned_space(db, study_space_id, user)
 
-    user = get_or_create_default_user(db)
 
     # Both aggregates come from one pass over this space's review states — a space overview must
     # not cost a query per concept, and must never touch another space's rows (§19).
@@ -146,6 +151,7 @@ async def get_study_space(study_space_id: str, db: Session = Depends(get_db)) ->
 async def next_teaching(
     study_space_id: str,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
     task_queue: TaskQueue = Depends(get_task_queue),
 ) -> NotificationResponse:
     """"Teach me next, inside THIS space." Serves a precomputed teaching opportunity scoped to the
@@ -155,11 +161,9 @@ async def next_teaching(
     The task queue is passed so serving can top the pool up in the background when it runs low —
     that is what keeps this endpoint instant instead of decaying to a 3s live generation once the
     pre-generated pool is drained."""
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    owned_space(db, study_space_id, user)
+    limits.charge(db, user, limits.LESSONS)
 
-    user = get_or_create_default_user(db)
     notification = await serve_next_notification(db, user.id, study_space_id=study_space_id, task_queue=task_queue)
     if notification is None:
         raise HTTPException(status_code=404, detail="Nothing to teach in this space right now")
@@ -175,17 +179,18 @@ _LIST_LIMIT = 5
 
 
 @router.get("/{study_space_id}/progress", response_model=StudySpaceProgress)
-async def get_progress(study_space_id: str, db: Session = Depends(get_db)) -> StudySpaceProgress:
+async def get_progress(
+    study_space_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> StudySpaceProgress:
     """One subject's progress: three counts and three short lists. Scoped to THIS space only.
 
     Two queries and one orchestrator pass, whatever the size of the space — this backs a screen the
     student opens often, and it must not get slower as their library grows (NEW_STRUCTURE.MD §19).
     """
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    document = owned_space(db, study_space_id, user)
 
-    user = get_or_create_default_user(db)
     concepts = (
         db.query(Concept)
         .filter(Concept.user_id == user.id, Concept.document_id == study_space_id, Concept.status == "active")
@@ -257,7 +262,11 @@ async def get_progress(study_space_id: str, db: Session = Depends(get_db)) -> St
 
 
 @router.get("/{study_space_id}/learning-path", response_model=list[ScoreBreakdown])
-async def get_learning_path(study_space_id: str, db: Session = Depends(get_db)) -> list[ScoreBreakdown]:
+async def get_learning_path(
+    study_space_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[ScoreBreakdown]:
     """This subject's learning path: every eligible next step in THIS Study Space, ranked, each
     with its full per-component score breakdown.
 
@@ -268,16 +277,17 @@ async def get_learning_path(study_space_id: str, db: Session = Depends(get_db)) 
 
     Deterministic and LLM-free, like the orchestrator it reads from — this is transparency over the
     decision, not a second decision."""
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    owned_space(db, study_space_id, user)
 
-    user = get_or_create_default_user(db)
     return rank_candidates(db, user.id, study_space_id)
 
 
 @router.get("/{study_space_id}/next-decision", response_model=OrchestratorDecision)
-async def get_next_decision(study_space_id: str, db: Session = Depends(get_db)) -> OrchestratorDecision:
+async def get_next_decision(
+    study_space_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> OrchestratorDecision:
     """What this space would teach next, and why — the winning candidate plus its structured
     explanation, with nothing generated.
 
@@ -285,11 +295,8 @@ async def get_next_decision(study_space_id: str, db: Session = Depends(get_db)) 
     decision. Replaces the old global `GET /learning/next`. The standalone `/learning/explanation`
     route is gone rather than re-scoped: every breakdown returned by `/learning-path` already
     carries the same components, so it was a third way to read one decision (§26)."""
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    owned_space(db, study_space_id, user)
 
-    user = get_or_create_default_user(db)
     decision = select_next(db, user.id, study_space_id)
     if decision is None:
         raise HTTPException(status_code=404, detail="Nothing to teach in this space right now")
@@ -301,6 +308,7 @@ async def move_to_folder(
     study_space_id: str,
     request: MoveToFolder,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> StudySpaceCard:
     """Put this Study Space on a shelf, or pass null to unfile it.
 
@@ -308,10 +316,7 @@ async def move_to_folder(
     learning path, its student model or what the Teacher Agent sees — a folder is a label on the
     library view, never a learning scope.
     """
-    user = get_or_create_default_user(db)
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    document = owned_space(db, study_space_id, user)
 
     if request.folder_id is not None:
         folder = db.get(Folder, request.folder_id)
@@ -330,14 +335,13 @@ async def move_to_folder(
 async def delete_study_space(
     study_space_id: str,
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
     task_queue: TaskQueue = Depends(get_task_queue),
 ) -> DeleteAccepted:
     """Safe deletion (IMPROVEMENTS.md): mark deleted instantly (the space leaves the library at
     once), then purge storage/chunks/concepts/artifacts asynchronously. Responds 202 immediately —
     the UI never waits for the heavy cleanup."""
-    document = db.get(Document, study_space_id)
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Study space not found")
+    document = owned_space(db, study_space_id, user)
 
     mark_deleted(db, document)
     db.commit()

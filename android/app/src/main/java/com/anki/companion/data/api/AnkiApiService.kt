@@ -1,6 +1,16 @@
 package com.anki.companion.data.api
 
+import com.anki.companion.data.api.dto.AccountDeleteRequest
+import com.anki.companion.data.api.dto.AccountDto
 import com.anki.companion.data.api.dto.AchievementsDto
+import com.anki.companion.data.api.dto.DeviceDto
+import com.anki.companion.data.api.dto.PasswordChangeRequest
+import com.anki.companion.data.api.dto.PasswordForgotRequest
+import com.anki.companion.data.api.dto.PasswordResetRequest
+import com.anki.companion.data.api.dto.SessionDto
+import com.anki.companion.data.api.dto.SignInRequest
+import com.anki.companion.data.api.dto.SignUpRequest
+import com.anki.companion.data.api.dto.WatchCodeRequest
 import com.anki.companion.data.api.dto.CreateFolderRequest
 import com.anki.companion.data.api.dto.DailyGoalRequest
 import com.anki.companion.data.api.dto.DocumentDto
@@ -23,6 +33,45 @@ import retrofit2.http.Path
 /** Every method maps 1:1 onto an existing backend endpoint (Steps 1-4 + FINAL_STEP) — the
  * companion app adds no server-side capability of its own. */
 interface AnkiApiService {
+
+    // --- Account ---
+
+    @POST("api/v1/auth/signup")
+    suspend fun signUp(@Body request: SignUpRequest): SessionDto
+
+    @POST("api/v1/auth/signin")
+    suspend fun signIn(@Body request: SignInRequest): SessionDto
+
+    /** Emails a six-digit code. Answers the same whether or not the email has an account. */
+    @POST("api/v1/auth/password/forgot")
+    suspend fun forgotPassword(@Body request: PasswordForgotRequest): Response<Unit>
+
+    /** The emailed code plus a new password: signs every device out and this one back in. */
+    @POST("api/v1/auth/password/reset")
+    suspend fun resetPassword(@Body request: PasswordResetRequest): SessionDto
+
+    @POST("api/v1/auth/signout")
+    suspend fun signOut(): Response<Unit>
+
+    /** Who is signed in, and how much of each limit is used — the Account tab. */
+    @GET("api/v1/account")
+    suspend fun getAccount(): AccountDto
+
+    @GET("api/v1/account/devices")
+    suspend fun listDevices(): List<DeviceDto>
+
+    @DELETE("api/v1/account/devices/{id}")
+    suspend fun signOutDevice(@Path("id") id: String): Response<Unit>
+
+    /** The code the watch is showing — signs the watch in to this account. */
+    @POST("api/v1/auth/watch/confirm")
+    suspend fun connectWatch(@Body request: WatchCodeRequest): Response<Unit>
+
+    @POST("api/v1/account/password")
+    suspend fun changePassword(@Body request: PasswordChangeRequest): Response<Unit>
+
+    @POST("api/v1/account/delete")
+    suspend fun deleteAccount(@Body request: AccountDeleteRequest): Response<Unit>
 
     /** `folderId` files the new Study Space as part of the same request; null leaves it unfiled.
      * A null @Part is omitted from the request entirely, which the backend reads as "no folder". */

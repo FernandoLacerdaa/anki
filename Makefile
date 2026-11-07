@@ -1,4 +1,4 @@
-.PHONY: up down migrate seed test logs
+.PHONY: up down migrate seed test logs claim
 
 up:
 	docker compose up --build
@@ -17,3 +17,8 @@ test:
 
 logs:
 	docker compose logs -f
+
+# Move the pre-accounts library into your account, once, after signing up in the phone app:
+#   make claim EMAIL=you@example.com
+claim:
+	docker compose exec api python -m app.accounts.claim $(EMAIL)

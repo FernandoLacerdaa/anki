@@ -21,7 +21,7 @@ from app.db.models import Concept, ConceptEdge, ContentItem, ExpansionOpportunit
 from app.pipeline.orchestrator.candidates import generate_candidates
 from app.pipeline.orchestrator.orchestrator import rank_candidates, select_next
 from app.pipeline.student_model.service import record_review
-from app.tests.conftest import make_study_space
+from app.tests.conftest import make_study_space, mark_active
 
 from datetime import datetime, timezone
 
@@ -286,6 +286,7 @@ def test_background_expansion_runs_per_space_not_across_the_account(monkeypatch)
     user = User(email="default@local", display_name="Default User")
     db.add(user)
     db.commit()
+    mark_active(db, user)
     db.refresh(user)
     first = make_study_space(db, user.id, title="Probability")
     second = make_study_space(db, user.id, title="Linear Algebra")

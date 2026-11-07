@@ -3,7 +3,8 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.core.default_user import get_or_create_default_user
+from app.accounts.deps import get_current_user
+from app.db.models import User
 from app.dependencies import get_db
 from app.engagement.history import load_history, zone
 from app.engagement.levels import compute_level
@@ -17,10 +18,10 @@ router = APIRouter(prefix="/streak", tags=["engagement"])
 async def get_streak(
     tz: str | None = Query(None, description="IANA timezone, e.g. America/Sao_Paulo. Days end at local midnight."),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> StreakResponse:
     """The streak, today's goal ring, any repair on offer, and the student's level — everything the
     streak card needs, in one request. Derived from real lessons (see app/engagement), stored nowhere."""
-    user = get_or_create_default_user(db)
     local = zone(tz)
     history = load_history(db, user.id, local)
 
@@ -55,12 +56,15 @@ async def get_streak(
 
 
 @router.put("/goal", response_model=DailyGoalUpdate)
-async def set_daily_goal(request: DailyGoalUpdate, db: Session = Depends(get_db)) -> DailyGoalUpdate:
+async def set_daily_goal(
+    request: DailyGoalUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> DailyGoalUpdate:
     """Choose how many lessons close the daily ring. Presets only (1/3/5/10): a named commitment —
     Casual, Regular, Serious, Intense — is easier to choose and to keep than an arbitrary number."""
     if request.daily_goal not in DAILY_GOAL_PRESETS:
         raise HTTPException(status_code=422, detail=f"Daily goal must be one of {sorted(DAILY_GOAL_PRESETS)}")
-    user = get_or_create_default_user(db)
     user.daily_goal = request.daily_goal
     db.commit()
     return DailyGoalUpdate(daily_goal=user.daily_goal)

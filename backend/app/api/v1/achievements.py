@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.core.default_user import get_or_create_default_user
-from app.db.models import Achievement
+from app.accounts.deps import get_current_user
+from app.db.models import Achievement, User
 from app.dependencies import get_db
 from app.engagement.achievements import evaluate
 from app.engagement.history import build_stats, load_history, zone
@@ -18,6 +18,7 @@ router = APIRouter(prefix="/achievements", tags=["engagement"])
 async def list_achievements(
     tz: str | None = Query(None, description="IANA timezone — early bird / night owl are local hours."),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> AchievementsResponse:
     """Every achievement, earned or not, with progress toward the locked ones.
 
@@ -25,7 +26,6 @@ async def list_achievements(
     `seen_at` null, so it comes back `new` until a client celebrates it and calls `/seen`. Once
     recorded, an achievement stays earned even if the count behind it later drops.
     """
-    user = get_or_create_default_user(db)
     local = zone(tz)
     history = load_history(db, user.id, local)
     streak = compute_streak(history.activity, datetime.now(local).date(), user.daily_goal)
@@ -67,9 +67,8 @@ async def list_achievements(
 
 
 @router.post("/seen", status_code=204)
-async def mark_seen(db: Session = Depends(get_db)) -> None:
+async def mark_seen(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> None:
     """The client has celebrated the new achievements — don't celebrate them again, anywhere."""
-    user = get_or_create_default_user(db)
     now = datetime.now(timezone.utc)
     db.query(Achievement).filter(Achievement.user_id == user.id, Achievement.seen_at.is_(None)).update(
         {Achievement.seen_at: now}, synchronize_session=False

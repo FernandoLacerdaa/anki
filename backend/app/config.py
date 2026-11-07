@@ -96,6 +96,31 @@ class Settings(BaseSettings):
     # Must stay < opportunities_per_document, or a refill could trigger on a full pool.
     opportunity_pool_min: int = 3
 
+    # Accounts (app/accounts/). A signed-in device stays signed in while it is used at least once
+    # in this many days; an unused one (a lost phone) signs itself out.
+    session_idle_days: int = 60
+    # How long a watch's pairing code stays valid once shown.
+    pairing_code_minutes: int = 10
+
+    # Per-user limits (app/accounts/limits.py) — every user spends the same provider key, so these
+    # are what stop one account from spending everyone's budget. 0 = unlimited.
+    uploads_per_month: int = 10  # rolling 30 days; deleting a space doesn't give the upload back
+    lessons_per_day: int = 200  # rolling 24 hours; every lesson served, skipped to or expanded
+    max_upload_mb: int = 25
+
+    # Email — only used for password-reset codes. "console" writes the email to the server log
+    # (local development); "smtp" sends it through any SMTP provider.
+    email_backend: Literal["console", "smtp"] = "console"
+    email_from: str = "no-reply@localhost"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+
+    # Background jobs (expansion, pool warming, notifications) only run for users seen within this
+    # many days, so an abandoned account stops costing LLM calls.
+    background_active_days: int = 14
+
 
 @lru_cache
 def get_settings() -> Settings:

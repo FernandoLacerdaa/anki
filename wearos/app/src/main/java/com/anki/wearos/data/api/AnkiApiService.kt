@@ -5,6 +5,9 @@ import com.anki.wearos.data.api.dto.FolderDto
 import com.anki.wearos.data.api.dto.InteractionRequestDto
 import com.anki.wearos.data.api.dto.InteractionResponseDto
 import com.anki.wearos.data.api.dto.NotificationDto
+import com.anki.wearos.data.api.dto.PairingPollDto
+import com.anki.wearos.data.api.dto.PairingPollRequest
+import com.anki.wearos.data.api.dto.PairingStartDto
 import com.anki.wearos.data.api.dto.SkipResponseDto
 import com.anki.wearos.data.api.dto.StreakDto
 import com.anki.wearos.data.api.dto.StudySpaceCardDto
@@ -23,6 +26,16 @@ import retrofit2.http.Path
  * stats across every subject) all described a product where uploads share one knowledge base. The
  * watch now enters a subject and stays inside it. */
 interface AnkiApiService {
+
+    // --- Signing in, without typing on the watch ---
+
+    /** A fresh code to show, and the secret this watch keeps to collect its session. */
+    @POST("api/v1/auth/watch/start")
+    suspend fun startPairing(): PairingStartDto
+
+    /** "pending" until the code is typed into the phone, then "paired" with a token — once. */
+    @POST("api/v1/auth/watch/poll")
+    suspend fun pollPairing(@Body request: PairingPollRequest): PairingPollDto
 
     @GET("api/v1/notifications/{id}")
     suspend fun getNotification(@Path("id") id: String): NotificationDto

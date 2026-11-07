@@ -14,9 +14,8 @@ import structlog
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.config import get_settings
-from app.core.default_user import get_or_create_default_user
 from app.db.base import SessionLocal
-from app.db.models import Document, NotificationQueueItem
+from app.db.models import AuthSession, Document, NotificationQueueItem, User
 from app.pipeline.generation.opportunities import count_unserved_opportunities, refill_study_space_pool
 from app.pipeline.knowledge_expansion.engine import run_knowledge_expansion
 from app.pipeline.notification.engine import generate_notification
@@ -34,45 +33,71 @@ MAX_QUEUED_NOTIFICATIONS = 3
 KNOWLEDGE_EXPANSION_EVERY_N_TICKS = 12  # with the default 20-minute tick, a few times a day
 
 
-def _run_notification_tick() -> None:
+def _active_users(db) -> list[User]:
+    """Users who have used any signed-in device recently. Background work spends LLM calls, so it
+    runs only for people who are actually studying — an account left alone stops costing anything,
+    and picks up again the next time they open the app."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=get_settings().background_active_days)
+    user_ids = {uid for (uid,) in db.query(AuthSession.user_id).filter(AuthSession.last_used_at >= cutoff).all()}
+    if not user_ids:
+        return []
+    return db.query(User).filter(User.id.in_(user_ids)).order_by(User.id).all()
+
+
+def _for_each_active_user(tick, name: str) -> None:
+    """Runs one tick per active user, each in its own session, so one user's failure never skips
+    the rest — and never leaves a half-finished transaction for the next user to inherit."""
     db = SessionLocal()
     try:
-        user = get_or_create_default_user(db)
-        queued_count = (
-            db.query(NotificationQueueItem)
-            .filter(NotificationQueueItem.user_id == user.id, NotificationQueueItem.status == "queued")
-            .count()
-        )
-        if queued_count >= MAX_QUEUED_NOTIFICATIONS:
-            logger.info("scheduler.notification_tick_skipped", reason="queue_full", queued_count=queued_count)
-            return
-
-        # One Study Space per tick, least-recently-studied first (NEW_STRUCTURE.MD §18).
-        #
-        # This used to call the orchestrator with no space at all, so the queued notification was
-        # chosen across every subject the student had uploaded — the cross-subject mixing this
-        # architecture removes. Generating for *every* space each tick would instead flood the
-        # queue, so the tick rotates: the space the student has neglected longest gets this tick's
-        # notification, and the rotation covers them all over successive ticks.
-        spaces = _active_study_spaces(db, user.id)
-        if not spaces:
-            logger.info("scheduler.notification_tick_no_spaces")
-            return
-        target = min(spaces, key=lambda s: (s.last_studied_at is not None, s.last_studied_at or s.uploaded_at))
-
-        notification = asyncio.run(generate_notification(db, user.id, target.id))
-        if notification is None:
-            logger.info("scheduler.notification_tick_no_candidate", study_space_id=target.id)
-        else:
-            logger.info(
-                "scheduler.notification_tick_generated",
-                notification_id=notification.id,
-                study_space_id=target.id,
-            )
-    except Exception as exc:  # noqa: BLE001 - a failed tick must never kill the scheduler process
-        logger.error("scheduler.notification_tick_failed", error=str(exc))
+        users = _active_users(db)
     finally:
         db.close()
+    for user in users:
+        db = SessionLocal()
+        try:
+            tick(db, user)
+        except Exception as exc:  # noqa: BLE001 - a failed tick must never kill the scheduler process
+            logger.error(f"scheduler.{name}_failed", user_id=user.id, error=str(exc))
+        finally:
+            db.close()
+
+
+def _run_notification_tick() -> None:
+    _for_each_active_user(_notification_tick, "notification_tick")
+
+
+def _notification_tick(db, user: User) -> None:
+    queued_count = (
+        db.query(NotificationQueueItem)
+        .filter(NotificationQueueItem.user_id == user.id, NotificationQueueItem.status == "queued")
+        .count()
+    )
+    if queued_count >= MAX_QUEUED_NOTIFICATIONS:
+        logger.info("scheduler.notification_tick_skipped", reason="queue_full", queued_count=queued_count)
+        return
+
+    # One Study Space per tick, least-recently-studied first (NEW_STRUCTURE.MD §18).
+    #
+    # This used to call the orchestrator with no space at all, so the queued notification was
+    # chosen across every subject the student had uploaded — the cross-subject mixing this
+    # architecture removes. Generating for *every* space each tick would instead flood the
+    # queue, so the tick rotates: the space the student has neglected longest gets this tick's
+    # notification, and the rotation covers them all over successive ticks.
+    spaces = _active_study_spaces(db, user.id)
+    if not spaces:
+        logger.info("scheduler.notification_tick_no_spaces")
+        return
+    target = min(spaces, key=lambda s: (s.last_studied_at is not None, s.last_studied_at or s.uploaded_at))
+
+    notification = asyncio.run(generate_notification(db, user.id, target.id))
+    if notification is None:
+        logger.info("scheduler.notification_tick_no_candidate", study_space_id=target.id)
+    else:
+        logger.info(
+            "scheduler.notification_tick_generated",
+            notification_id=notification.id,
+            study_space_id=target.id,
+        )
 
 
 def _active_study_spaces(db, user_id: str) -> list[Document]:
@@ -94,21 +119,18 @@ def _run_pool_warm_tick() -> None:
     progress; this handles the space the student hasn't opened yet. Both funnel through the same
     idempotent `refill_study_space_pool`, which no-ops when a pool is already full — so this costs
     nothing but a COUNT per space when there's nothing to do."""
-    db = SessionLocal()
-    try:
-        user = get_or_create_default_user(db)
-        spaces = _active_study_spaces(db, user.id)
-        settings = get_settings()
-        warmed = 0
-        for space in spaces:
-            if count_unserved_opportunities(db, user.id, space.id) < settings.opportunity_pool_min:
-                refill_study_space_pool(space.id, user.id)  # synchronous: this IS the background job
-                warmed += 1
-        logger.info("scheduler.pool_warm_tick", spaces=len(spaces), warmed=warmed)
-    except Exception as exc:  # noqa: BLE001 - a failed tick must never kill the scheduler process
-        logger.error("scheduler.pool_warm_tick_failed", error=str(exc))
-    finally:
-        db.close()
+    _for_each_active_user(_pool_warm_tick, "pool_warm_tick")
+
+
+def _pool_warm_tick(db, user: User) -> None:
+    spaces = _active_study_spaces(db, user.id)
+    settings = get_settings()
+    warmed = 0
+    for space in spaces:
+        if count_unserved_opportunities(db, user.id, space.id) < settings.opportunity_pool_min:
+            refill_study_space_pool(space.id, user.id)  # synchronous: this IS the background job
+            warmed += 1
+    logger.info("scheduler.pool_warm_tick", user_id=user.id, spaces=len(spaces), warmed=warmed)
 
 
 def _run_knowledge_expansion_tick() -> None:
@@ -118,21 +140,16 @@ def _run_knowledge_expansion_tick() -> None:
     highest-degree concepts absorbed every pass and the others were never enriched at all — and a
     space's expansions could be chosen against another subject's graph. One pass per space is both
     the isolation fix and the fairness fix: every space gets its own budget."""
-    db = SessionLocal()
-    try:
-        user = get_or_create_default_user(db)
-        for space in _active_study_spaces(db, user.id):
-            try:
-                _created, metrics = asyncio.run(run_knowledge_expansion(db, user.id, space.id))
-                logger.info("scheduler.knowledge_expansion_tick", study_space_id=space.id, **metrics)
-            except Exception as exc:  # noqa: BLE001 - one space failing must not skip the rest
-                logger.error(
-                    "scheduler.knowledge_expansion_space_failed", study_space_id=space.id, error=str(exc)
-                )
-    except Exception as exc:  # noqa: BLE001 - same rationale as above
-        logger.error("scheduler.knowledge_expansion_tick_failed", error=str(exc))
-    finally:
-        db.close()
+    _for_each_active_user(_knowledge_expansion_tick, "knowledge_expansion_tick")
+
+
+def _knowledge_expansion_tick(db, user: User) -> None:
+    for space in _active_study_spaces(db, user.id):
+        try:
+            _created, metrics = asyncio.run(run_knowledge_expansion(db, user.id, space.id))
+            logger.info("scheduler.knowledge_expansion_tick", study_space_id=space.id, **metrics)
+        except Exception as exc:  # noqa: BLE001 - one space failing must not skip the rest
+            logger.error("scheduler.knowledge_expansion_space_failed", study_space_id=space.id, error=str(exc))
 
 
 def _make_expansion_countdown():

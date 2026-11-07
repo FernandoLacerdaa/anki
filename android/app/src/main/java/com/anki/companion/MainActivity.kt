@@ -1,10 +1,18 @@
 package com.anki.companion
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.anki.companion.data.auth.SessionState
+import com.anki.companion.data.auth.SessionStore
 import com.anki.companion.data.upload.UploadCoordinator
+import com.anki.companion.presentation.auth.SignInScreen
 import com.anki.companion.presentation.navigation.AnkiNavHost
 import com.anki.companion.presentation.theme.AnkiCompanionTheme
 import com.anki.companion.presentation.upload.SharedDocuments
@@ -15,6 +23,11 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var uploads: UploadCoordinator
+    @Inject lateinit var session: SessionStore
+
+    /** Documents shared to the app while signed out, held until there is an account to put them in.
+     * Survives rotation; a share is rare enough that losing it to process death is acceptable. */
+    private var heldShares: List<Uri> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +41,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AnkiCompanionTheme {
-                AnkiNavHost()
+                val state by session.state.collectAsState()
+                // Signed out is a whole-app state, not a screen in the graph: the library and the
+                // tabs simply don't exist without an account. A 401 anywhere clears the session
+                // (AuthInterceptor), which lands here.
+                Crossfade(targetState = state is SessionState.SignedIn, label = "session") { signedIn ->
+                    if (signedIn) {
+                        LaunchedEffect(Unit) { flushHeldShares() }
+                        AnkiNavHost()
+                    } else {
+                        SignInScreen()
+                    }
+                }
             }
         }
     }
@@ -51,6 +75,17 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleShare(intent: Intent?) {
         val uris = SharedDocuments.from(intent)
-        if (uris.isNotEmpty()) uploads.upload(uris, folderId = null)
+        if (uris.isEmpty()) return
+        if (session.state.value is SessionState.SignedIn) {
+            uploads.upload(uris, folderId = null)
+        } else {
+            heldShares = heldShares + uris
+        }
+    }
+
+    private fun flushHeldShares() {
+        if (heldShares.isEmpty()) return
+        uploads.upload(heldShares, folderId = null)
+        heldShares = emptyList()
     }
 }

@@ -3,6 +3,7 @@ package com.anki.companion.data.upload
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.anki.companion.data.api.userMessage
 import com.anki.companion.data.repository.DocumentRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -154,6 +155,8 @@ class UploadCoordinator @Inject constructor(
             "Can't reach your library. Check the connection."
         is java.net.SocketTimeoutException -> "The upload timed out. Try again."
         is java.io.FileNotFoundException, is SecurityException -> "Couldn't read that file."
+        // The server's own sentence: the monthly upload limit, a file over the size limit.
+        is retrofit2.HttpException -> e.userMessage("Upload failed. Try again.")
         else -> "Upload failed. Try again."
     }
 

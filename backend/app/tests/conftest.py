@@ -2,14 +2,18 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, BinaryIO, Callable
 
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.accounts import throttle
+from app.accounts.deps import get_current_session, get_current_user
 from app.config import get_settings
 from app.core.embeddings.factory import get_embedding_client
 from app.core.llm.factory import get_llm_client
 from app.db.base import Base
+from app.db.models import AuthSession, User
 from app.dependencies import get_db, get_storage_client, get_task_queue
 from app.main import app
 
@@ -82,8 +86,28 @@ class SynchronousTaskQueue:
             pass
 
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
+def get_or_create_default_user(db) -> User:
+    """The user every pre-accounts test acts as. Tests seed `default@local` rows directly, so the
+    `client` fixture signs requests in as that same user rather than making each test register."""
+    user = db.query(User).filter(User.email == "default@local").first()
+    if user is None:
+        user = User(email="default@local", display_name="Default User")
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    return user
+
+
+def mark_active(db, user: User) -> None:
+    """Gives `user` a recently used device — background jobs only run for users seen lately."""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    db.add(AuthSession(user_id=user.id, token_hash=f"test-{user.id}", device="phone", expires_at=now + timedelta(days=1)))
+    db.commit()
+
+
+def _make_client(tmp_path, monkeypatch, *, signed_in_as_default: bool):
     db_path = tmp_path / "test.db"
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -102,6 +126,18 @@ def client(tmp_path, monkeypatch):
     app.dependency_overrides[get_storage_client] = lambda: fake_storage
     app.dependency_overrides[get_task_queue] = lambda: SynchronousTaskQueue()
 
+    if signed_in_as_default:
+        # Resolved through the request's own session, exactly as the real dependency is — so a route
+        # that changes the user (the daily goal) saves the change.
+        def as_default_user(db=Depends(get_db)):
+            return get_or_create_default_user(db)
+
+        def as_default_session(db=Depends(get_db)):
+            return AuthSession(id="test-session", user_id=get_or_create_default_user(db).id, device="phone")
+
+        app.dependency_overrides[get_current_user] = as_default_user
+        app.dependency_overrides[get_current_session] = as_default_session
+
     # The ingestion pipeline calls these factories directly (it doesn't run inside a FastAPI
     # request, so app.dependency_overrides above doesn't reach it) — redirect both to the same
     # isolated test DB/storage the request-side overrides use, or pipeline runs would hit the
@@ -109,15 +145,32 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr("app.pipeline.ingest.SessionLocal", TestSession)
     monkeypatch.setattr("app.pipeline.ingest.get_storage_client", lambda: fake_storage)
     # Study-space deletion purges on a worker thread too, resolving its own session and storage
-    # client the same way — redirect them for the same reason.
+    # client the same way — redirect them for the same reason. Account deletion runs the same purge.
     monkeypatch.setattr("app.pipeline.study_space.deletion.SessionLocal", TestSession)
     monkeypatch.setattr("app.pipeline.study_space.deletion.get_storage_client", lambda: fake_storage)
+    monkeypatch.setattr("app.accounts.deletion.SessionLocal", TestSession)
+    # Sign-in throttles are per process; each test starts with none of the last one's failures.
+    throttle.reset_all()
 
-    with TestClient(app) as test_client:
-        test_client.fake_storage = fake_storage
-        test_client.SessionLocal = TestSession  # lets tests seed fixture rows directly
+    test_client = TestClient(app)
+    test_client.fake_storage = fake_storage
+    test_client.SessionLocal = TestSession  # lets tests seed fixture rows directly
+    return test_client
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    """Every request is signed in as `default@local`, the user the pre-accounts tests seed."""
+    with _make_client(tmp_path, monkeypatch, signed_in_as_default=True) as test_client:
         yield test_client
+    app.dependency_overrides.clear()
 
+
+@pytest.fixture()
+def auth_client(tmp_path, monkeypatch):
+    """No sign-in shortcut: requests carry real tokens from the real sign-up and sign-in routes."""
+    with _make_client(tmp_path, monkeypatch, signed_in_as_default=False) as test_client:
+        yield test_client
     app.dependency_overrides.clear()
 
 

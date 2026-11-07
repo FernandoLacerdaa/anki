@@ -132,7 +132,8 @@ def test_database_lock_returns_retryable_json_not_a_plain_text_500(client, monke
     def locked(*_args, **_kwargs):
         raise OperationalError("INSERT INTO documents", {}, Exception("database is locked"))
 
-    monkeypatch.setattr("app.api.v1.documents.get_or_create_default_user", locked)
+    # The first write an upload makes is counting it against the limit.
+    monkeypatch.setattr("app.accounts.limits.charge", locked)
 
     response = client.post(
         "/api/v1/documents",
@@ -153,7 +154,7 @@ def test_unexpected_errors_are_json_too(client, monkeypatch):
     def boom(*_args, **_kwargs):
         raise RuntimeError("something internal")
 
-    monkeypatch.setattr("app.api.v1.documents.get_or_create_default_user", boom)
+    monkeypatch.setattr("app.accounts.limits.charge", boom)
 
     # raise_server_exceptions=False makes TestClient return the handler's response instead of
     # re-raising, which is what a real HTTP client (and the upload page) actually receives.
