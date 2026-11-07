@@ -32,13 +32,13 @@ sealed interface ContentUiState {
  * Pared down to only the actions that ask to be taught: "Too easy"/"Too difficult"/"Save for
  * later" went first (cognitive load, no educational payoff), then "Dismiss" and "Not relevant" —
  * Dismiss merely duplicated the watch's native swipe-back gesture, and "Not relevant" changed
- * nothing about what came next. Leaving is a gesture, not a button.
+ * nothing about what came next. Leaving is a gesture, not a button. "Another analogy" went last:
+ * it overlapped "Another way", which already asks for a different explanation.
  *
  * Skip is NOT here — it is a request for a different teaching *strategy* on the same material,
  * with its own endpoint. */
 enum class InteractionType(val apiValue: String, val label: String) {
     TEACH_ME_MORE("teach_me_more", "Teach me more"),
-    SHOW_ANOTHER_ANALOGY("show_another_analogy", "Another analogy"),
 }
 
 @HiltViewModel

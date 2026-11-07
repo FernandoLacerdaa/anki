@@ -353,7 +353,7 @@ private fun DayCell(day: StreakDayDto) {
     val base = Modifier.size(CELL_SIZE).clip(shape)
     Box(
         modifier = when (day.state) {
-            "studied" -> base.background(AnkiPalette.violetSoft.copy(alpha = intensity(day.count)))
+            "studied" -> base.background(studiedShade(day.count))
             "rested" -> base.border(1.5.dp, AnkiPalette.violetSoft.copy(alpha = 0.55f), shape)
             "repaired" -> base.border(1.5.dp, GamePalette.ember.copy(alpha = 0.75f), shape)
             "today" -> base.border(1.5.dp, MaterialTheme.colors.primary, shape)
@@ -418,10 +418,10 @@ private fun weekdayInitial(isoDate: String): String = runCatching {
     LocalDate.parse(isoDate).dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
 }.getOrDefault("")
 
-private fun intensity(count: Int): Float = when {
-    count >= 6 -> 1.0f
-    count >= 3 -> 0.72f
-    else -> 0.45f
+private fun studiedShade(count: Int): Color = when {
+    count >= 6 -> GamePalette.studiedFull
+    count >= 3 -> GamePalette.studiedMid
+    else -> GamePalette.studiedLight
 }
 
 /** The item the page opens centred on — the "best" caption, which puts the whole glance in view. */

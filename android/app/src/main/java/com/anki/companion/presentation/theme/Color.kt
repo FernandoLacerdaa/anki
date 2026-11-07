@@ -43,7 +43,7 @@ internal val PurpleDeep = Color(0xFFE5503F)
  * fill, a secondary emphasis. */
 internal val VioletSoft = Color(0xFFFFA99F)
 
-internal val Danger = Color(0xFFE5484D)
+internal val Danger = Color(0xFFF0606A)
 internal val Success = Color(0xFF6FCF8B)
 
 /** Tokens Material 3's roles can't express, kept here so no screen invents a colour. */
@@ -94,6 +94,12 @@ object GamePalette {
 
     val bronze = Color(0xFFD08C5B)
     val silver = Color(0xFFC9CCD6)
+
+    /** Studied days in the week strip, by how much was studied. Coral darkened, not faded: coral at
+     * low opacity over navy turns a muddy mauve, while a darker coral stays recognisably coral. */
+    val studiedLight = Color(0xFF993F37)
+    val studiedMid = Color(0xFFCC5649)
+    val studiedFull = Color(0xFFFF6B5B)
 
     /** (outer, core) for a server flame tier. */
     fun flame(tier: String): Pair<Color, Color> = when (tier) {

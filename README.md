@@ -1092,3 +1092,30 @@ below the fold now ends at the level); `/dashboard` checked in the browser; back
 **Known limitation:** with the counter gone, nothing explains why a missed day sometimes doesn't break
 the streak — the hollow square is the only trace. If that ever confuses, the honest fixes are a one-line
 tooltip on that square, or removing the rule as well.
+
+## Navy, cream and coral
+
+A new palette across all three clients, tried on a branch first: navy `#14213D` is the ground (cards and
+buttons are lighter steps of it), cream `#F4EDE0` the text, coral `#FF6B5B` the one accent, replacing the
+violet. The blaze flame tier keeps its violet so it stays distinct from ember. The week strip's studied
+days are three solid shades of coral rather than faded coral, which over navy turned a muddy mauve, and
+danger moved to `#F0606A` so it clears 4.5:1 on navy. Measured contrast on navy: text 13.7:1, secondary
+text 7.3:1, coral labels 5.7:1, button labels 9.8:1. The previous palette is commit `c6c5a83`.
+
+The watch render tests now paint the theme background the way `MainActivity` does; they used to draw on
+the window's default black, which hid the ground colour.
+
+## The watch lesson: swipe left for the next card
+
+Swiping left on a lesson is Continue — the next card, as in a flashcard deck. Only a leftward drag is
+claimed, so swiping right still closes the lesson and a vertical drag still scrolls; a drag shorter than
+48dp springs back. "Another analogy" is removed: it overlapped "Another way". `LessonSwipeTest` covers
+swipe left, swipe right, scrolling, a short drag, and a swipe while the next card is loading.
+
+Verified: phone and watch build; watch tests pass; watch screens checked in the renders; `/dashboard`
+checked in the browser with real data.
+
+**Known limitations, stated rather than hidden:**
+- **Not seen on a device.** Neither the phone nor the watch was attached when this was built, so the
+  palette and the swipe were checked in renders and tests only.
+- **Code comments still say "violet"** in places, describing the old accent.

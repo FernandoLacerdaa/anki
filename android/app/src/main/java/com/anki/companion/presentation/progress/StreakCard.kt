@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -254,7 +255,7 @@ private fun DayCell(day: StreakDayDto, modifier: Modifier) {
 
     Box(
         modifier = when (day.state) {
-            "studied" -> base.background(AnkiPalette.violetSoft.copy(alpha = intensity(day.count)))
+            "studied" -> base.background(studiedShade(day.count))
             "rested" -> base.border(1.5.dp, AnkiPalette.violetSoft.copy(alpha = 0.55f), shape)
             "repaired" -> base.border(1.5.dp, GamePalette.ember.copy(alpha = 0.75f), shape)
             "today" -> base.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
@@ -266,10 +267,10 @@ private fun DayCell(day: StreakDayDto, modifier: Modifier) {
 
 /** Three steps of shading, not a continuous scale: at this size more steps are indistinguishable,
  * and a few clear levels read better than a gradient the eye can't resolve. */
-private fun intensity(count: Int): Float = when {
-    count >= 6 -> 1.0f
-    count >= 3 -> 0.72f
-    else -> 0.45f
+private fun studiedShade(count: Int): Color = when {
+    count >= 6 -> GamePalette.studiedFull
+    count >= 3 -> GamePalette.studiedMid
+    else -> GamePalette.studiedLight
 }
 
 private fun days(n: Int) = if (n == 1) "1 day" else "$n days"

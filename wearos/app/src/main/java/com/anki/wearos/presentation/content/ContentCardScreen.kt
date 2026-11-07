@@ -1,11 +1,15 @@
 package com.anki.wearos.presentation.content
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +28,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +68,9 @@ import com.anki.wearos.presentation.theme.AnkiPalette
 import com.anki.wearos.presentation.theme.AnkiShapes
 import com.anki.wearos.presentation.theme.AnkiSpacing
 import com.anki.wearos.presentation.theme.AnkiType
+import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** Gap between paragraphs of one block — clearly larger than the 22sp line spacing inside them,
  * so a paragraph break is something the eye actually registers. */
@@ -158,7 +170,7 @@ fun ContentCardScreen(
  * an identical purple chip — three primary actions, which is the same as none. "Another way" now
  * carries the accent, as the one action the whole skip experience is built around; everything else
  * recedes to secondary. Same capabilities, one obvious default. Leaving is still the native
- * swipe-back gesture, never a button. */
+ * swipe-back gesture, never a button, and swiping left is Continue — the next card, as in a deck. */
 @Composable
 internal fun LessonContent(
     notification: NotificationDto,
@@ -182,7 +194,10 @@ internal fun LessonContent(
         state = listState,
         // The bezel is how a Galaxy Watch is meant to scroll. A finger dragged across the lesson
         // covers the very text being read.
-        modifier = Modifier.fillMaxSize().rotaryScroll(listState),
+        modifier = Modifier
+            .fillMaxSize()
+            .rotaryScroll(listState)
+            .swipeToNextCard(enabled = canContinue && !submitting, onNext = onContinue),
         contentPadding = PaddingValues(horizontal = readingInset(), vertical = 10.dp),
         // Three distinct distances, each visibly larger than the last: line spacing (inside the
         // text style), the gap between paragraphs (here), and the extra gap before a new block
@@ -247,6 +262,62 @@ internal fun LessonContent(
         item { Spacer(Modifier.height(AnkiSpacing.inner)) }
     }
     }
+}
+
+/** How far left a swipe must travel before letting go moves to the next card. Short of it, the
+ * card springs back, so a drag that started as a scroll can't turn the page by accident. */
+private val SWIPE_NEXT_DISTANCE = 48.dp
+
+/** Swipe left for the next card, as in a flashcard deck.
+ *
+ * Only a leftward drag is claimed. A rightward one is left untouched so the watch's native
+ * swipe-back still closes the lesson, and a mostly vertical one is left to the list so it still
+ * scrolls. The card follows the finger and fades a little, so the gesture is felt before it lands. */
+private fun Modifier.swipeToNextCard(enabled: Boolean, onNext: () -> Unit): Modifier = composed {
+    val offset = remember { Animatable(0f) }
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnNext by rememberUpdatedState(onNext)
+    this
+        .graphicsLayer {
+            translationX = offset.value
+            alpha = 1f - 0.5f * (-offset.value / size.width).coerceIn(0f, 1f)
+        }
+        .pointerInput(Unit) {
+            val slop = viewConfiguration.touchSlop
+            val threshold = SWIPE_NEXT_DISTANCE.toPx()
+            coroutineScope {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!currentEnabled) return@awaitEachGesture
+                    var dx = 0f
+                    var dy = 0f
+                    var claimed = false
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val delta = change.positionChange()
+                        dx += delta.x
+                        dy += delta.y
+                        if (!claimed) {
+                            if (abs(dy) > slop && abs(dy) > abs(dx)) return@awaitEachGesture // a scroll
+                            if (dx > slop) return@awaitEachGesture // swipe back: not ours
+                            if (-dx > slop) claimed = true
+                        }
+                        if (claimed) {
+                            change.consume()
+                            launch { offset.snapTo(minOf(0f, dx)) }
+                        }
+                    }
+                    if (!claimed) return@awaitEachGesture
+                    if (-dx > threshold) {
+                        currentOnNext()
+                        launch { offset.animateTo(-size.width.toFloat(), tween(FADE_OUT_MILLIS)) }
+                    } else {
+                        launch { offset.animateTo(0f, spring()) }
+                    }
+                }
+            }
+        }
 }
 
 /** Context, in two quiet centred lines: which space, and how it's being taught. The accent dot is

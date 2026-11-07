@@ -107,9 +107,9 @@ class LessonRenderTest {
         }
     }
 
-    private companion object {
-        const val MAX_FRAMES = 12
-        const val SCROLL_FRACTION = 0.6f
+    internal companion object {
+        private const val MAX_FRAMES = 12
+        private const val SCROLL_FRACTION = 0.6f
 
         /** Shaped like a real lesson — five blocks of 100–250 characters, an equation, a question —
          * but invented, so no student's material is committed. */

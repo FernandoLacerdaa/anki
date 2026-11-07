@@ -20,7 +20,7 @@ private val Purple = Color(0xFFFF6B5B)
 private val PurpleDeep = Color(0xFFE5503F)
 private val OnPurple = Color(0xFF14213D)
 
-private val Danger = Color(0xFFE5484D)
+private val Danger = Color(0xFFF0606A)
 
 /** Tokens the Material `Colors` roles can't express, kept here so no screen invents a colour.
  *
@@ -88,6 +88,12 @@ object GamePalette {
 
     val bronze = Color(0xFFD08C5B)
     val silver = Color(0xFFC9CCD6)
+
+    /** Studied days in the week strip, by how much was studied. Coral darkened, not faded: coral at
+     * low opacity over navy turns a muddy mauve, while a darker coral stays recognisably coral. */
+    val studiedLight = Color(0xFF993F37)
+    val studiedMid = Color(0xFFCC5649)
+    val studiedFull = Color(0xFFFF6B5B)
 
     fun flame(tier: String): Pair<Color, Color> = when (tier) {
         "ember" -> ember to emberCore
