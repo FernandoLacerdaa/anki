@@ -119,7 +119,7 @@ class Settings(BaseSettings):
 
     # What students see in emails and on the public pages (/support, /privacy, /terms,
     # /delete-account). One place to change when the app is renamed before launch.
-    app_name: str = "Anki"
+    app_name: str = "Palmful"
     # Where "Contact support" goes, from the apps and the web pages.
     support_email: str = "support@localhost"
     # Who runs the service, as named in the privacy policy and terms (a person or a company).

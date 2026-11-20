@@ -62,7 +62,7 @@
       "padding:16px;background:" + C.page + ";font:15px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;");
     var form = node("form", "width:min(360px,100%);background:" + C.card + ";color:" + C.text +
       ";border-radius:20px;padding:28px 24px 22px;box-sizing:border-box;");
-    form.appendChild(node("p", "margin:0 0 4px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:" + C.muted, { text: "Anki" }));
+    form.appendChild(node("p", "margin:0 0 4px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:" + C.muted, { text: "Palmful" }));
     form.appendChild(node("h1", "margin:0 0 20px;font-size:24px;font-weight:600;", { text: "Sign in" }));
     form.appendChild(node("label", "font-size:13px;color:" + C.muted, { text: "Email", for: "anki-email" }));
     var email = node("input", field, { id: "anki-email", type: "email", autocomplete: "email", required: "" });

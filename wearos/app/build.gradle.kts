@@ -17,11 +17,16 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.anki.wearos"
+        // Permanent once uploaded to Google Play, and shared by the phone and watch apps so both
+        // ship in one store listing (they need different versionCodes per release). The Kotlin
+        // package (`namespace`) stays as it was: users never see it.
+        applicationId = "com.palmful.app"
         minSdk = 30 // Wear OS 3+
         // Google Play: Wear OS apps must target Android 15 (API 35) from Aug 31, 2026.
         targetSdk = 35
-        versionCode = prop("ankiVersionCode")?.toInt() ?: 1
+        // The same -PankiVersionCode as the phone, offset so the two builds in one Play listing never
+        // share a version code (Play refuses duplicates across a listing's phone and watch builds).
+        versionCode = 1_000_000 + (prop("ankiVersionCode")?.toInt() ?: 1)
         versionName = prop("ankiVersionName") ?: "1.0.0"
 
         // The backend address, as a build-time setting — the same flag the companion app takes, so

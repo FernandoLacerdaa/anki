@@ -1,5 +1,5 @@
 <resources>
     <!-- Launcher background — near-black, matching the app's monochrome identity (WATCH_DESING.md),
          replacing the old blue that clashed with the purple accent. -->
-    <color name="ic_launcher_background">#0B0B10</color>
+    <color name="ic_launcher_background">#F4F4F8</color>
 </resources>

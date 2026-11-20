@@ -1269,3 +1269,27 @@ it. Refined on the way back rather than restored byte for byte:
 
 - Seen on the watch through the render tests and on the web in a browser; the phone screens were
   compiled but not seen, as no phone was attached.
+
+## The app is called Palmful
+
+The name changes from Anki, a registered trademark, to **Palmful**, with its logo: a palm tree cut out
+of a violet disc on a light ground (`backend/app/static/favicon.svg` is the master copy).
+
+- **App icons** on the phone and the watch are generated from that logo's geometry
+  (`res/drawable/ic_launcher_foreground.xml`), with the disc inside the adaptive icon's safe zone so no
+  launcher mask clips it, and a monochrome layer so Android 13+ themed icons show the palm.
+- **Names** students see say Palmful: the launcher label, "Add to Palmful" in the share sheet, screen
+  headers, the sign-in screen (which now shows the mark), the watch, the web dashboard, the upload page,
+  the public pages and emails (`APP_NAME` now defaults to Palmful). The web pages use the mark as their
+  favicon.
+- **Application id `com.palmful.app`** for both the phone and the watch. It is permanent once uploaded,
+  and one Play listing needs the phone and watch apps to share it; the watch's versionCode is offset by
+  1,000,000 so the two builds never collide. Kotlin packages (`com.anki.companion`, `com.anki.wearos`)
+  are unchanged, since users never see them.
+
+### Known limitations
+
+- The new id installs as a separate app: on a device that had the old build, the old "Anki Companion"
+  stays until it is uninstalled, and the new app asks to sign in again.
+- The repository, folders and Kotlin packages still say anki; only what users see was renamed.
+- The watch icon was rendered and compiled but not seen on a watch.

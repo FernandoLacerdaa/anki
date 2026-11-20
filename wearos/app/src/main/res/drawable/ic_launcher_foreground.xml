@@ -1,21 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Placeholder mark: a simple "node + edge" glyph echoing the knowledge-graph dashboard's
-     look, not a final brand asset — swap for real app iconography whenever that's designed. -->
+<!-- The Palmful mark: a palm tree cut out of a violet disc. Generated from ~/Desktop/logos/palmful-logo.svg; the disc sits inside the adaptive icon's 66dp safe zone so no launcher mask can clip it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M35,74 L54,34 L73,74 Z" />
-    <path
-        android:fillColor="#8B7CF6"
-        android:pathData="M54,34 m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
-    <path
-        android:fillColor="#8B7CF6"
-        android:pathData="M35,74 m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
-    <path
-        android:fillColor="#8B7CF6"
-        android:pathData="M73,74 m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF8B7CF6" android:pathData="M23.0,54.0 a31.0,31.0 0,1 1,62.0,0 a31.0,31.0 0,1 1,-62.0,0 Z" />
+    <group>
+        <clip-path android:pathData="M23.0,54.0 a31.0,31.0 0,1 1,62.0,0 a31.0,31.0 0,1 1,-62.0,0 Z" />
+        <path android:strokeColor="#FFF4F4F8" android:strokeWidth="5.314" android:strokeLineCap="round"
+            android:pathData="M54.0,85.59 Q51.933,66.4 54.295,51.048" />
+        <path android:fillColor="#FFF4F4F8" android:pathData="M54.295,50.162 Q66.042,38.272 79.679,53.418 Q66.707,47.785 54.295,50.162 Z M54.295,50.162 Q42.548,38.272 28.911,53.418 Q41.883,47.785 54.295,50.162 Z M54.295,50.162 Q55.46,35.855 72.793,38.291 Q61.149,41.746 54.295,50.162 Z M54.295,50.162 Q53.131,35.855 35.797,38.291 Q47.442,41.746 54.295,50.162 Z" />
+    </group>
 </vector>

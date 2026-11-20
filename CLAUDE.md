@@ -216,6 +216,8 @@ thread needs the same treatment.
 - **Client JSON uses generated Moshi adapters** — every DTO needs `@JsonClass(generateAdapter = true)`;
   there is no reflection fallback, so a missing annotation fails at runtime, not compile time.
   Release builds are R8-shrunk and need `ankiReleaseBaseUrl=https://…` (README "Releasing").
+- **The product is called Palmful** (the repo and Kotlin packages still say anki). Both apps ship as
+  `applicationId = "com.palmful.app"` — permanent once on Play; don't change it again.
 - **Every id in a URL goes through `app/accounts/ownership.py`** (`owned_space`, `owned_concept`,
   `owned_notification`, `owned_expansion`), which answers 404 for another user's row. A new route that
   takes an id and skips this is a data leak between users.

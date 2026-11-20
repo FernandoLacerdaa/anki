@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer (Android 13+): the palm alone, which the launcher tints to match the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:pathData="M54.381,49.048 Q69.538,33.705 87.135,53.249 Q70.396,45.98 54.381,49.048 Z M54.381,49.048 Q39.224,33.705 21.627,53.249 Q38.365,45.98 54.381,49.048 Z M54.381,49.048 Q55.883,30.587 78.249,33.73 Q63.224,38.188 54.381,49.048 Z M54.381,49.048 Q52.879,30.587 30.513,33.73 Q45.538,38.188 54.381,49.048 Z" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="6.857" android:strokeLineCap="round"
+        android:pathData="M54.0,94.762 Q51.333,70.0 54.381,50.19" />
+</vector>

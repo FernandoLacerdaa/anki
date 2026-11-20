@@ -155,7 +155,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun ScreenHeader(
     title: String,
-    eyebrow: String = "Anki",
+    eyebrow: String = "Palmful",
     onEyebrowClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {

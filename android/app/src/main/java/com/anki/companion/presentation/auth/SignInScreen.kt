@@ -1,5 +1,6 @@
 package com.anki.companion.presentation.auth
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.anki.companion.R
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
@@ -46,7 +49,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.anki.companion.presentation.components.SectionLabel
 import com.anki.companion.presentation.support.Support
 import com.anki.companion.presentation.theme.AnkiShapes
 import com.anki.companion.presentation.theme.AnkiSpacing
@@ -80,7 +82,11 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
         verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
     ) {
         Spacer(Modifier.height(40.dp))
-        SectionLabel("Anki")
+        Image(
+            painter = painterResource(R.drawable.palmful_mark),
+            contentDescription = "Palmful",
+            modifier = Modifier.size(56.dp),
+        )
         Text(
             when (state.mode) {
                 SignInMode.SIGN_IN -> "Welcome back"

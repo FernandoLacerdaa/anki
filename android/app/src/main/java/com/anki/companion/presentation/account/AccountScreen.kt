@@ -463,7 +463,7 @@ private fun WatchCard(state: WatchConnect, onCode: (String) -> Unit, onConnect: 
         }
         Text("Connect a watch", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "Open Anki on your watch. It shows a 6-character code — type it here. Nothing to type on the watch.",
+            "Open Palmful on your watch. It shows a 6-character code — type it here. Nothing to type on the watch.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

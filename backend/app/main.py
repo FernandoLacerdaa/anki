@@ -19,7 +19,7 @@ APP_VERSION = "0.5.0"  # bumped for FINAL_STEP_PRODUCT_EXPERIENCE.md's Teacher A
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Anki — AI Learning Companion", version=APP_VERSION)
+    app = FastAPI(title="Palmful — AI Learning Companion", version=APP_VERSION)
 
     @app.get("/health")
     async def health() -> dict:

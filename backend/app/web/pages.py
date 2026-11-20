@@ -9,13 +9,16 @@ These are plain server-rendered pages: no sign-in, no cookies, no third-party sc
 """
 
 from datetime import date
+from pathlib import Path
 from html import escape
 
 from fastapi import APIRouter
 from fastapi import Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from app.config import get_settings
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 router = APIRouter(include_in_schema=False)
 
@@ -55,7 +58,7 @@ def _page(title: str, body: str) -> HTMLResponse:
     app = escape(s.app_name)
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)} · {app}</title><style>{_STYLE}</style></head><body><main>
+<title>{escape(title)} · {app}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>{_STYLE}</style></head><body><main>
 <nav><b>{app}</b><a href="/support">Help</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
 <a href="/delete-account">Delete account</a></nav>
 {body}
@@ -75,10 +78,16 @@ def _names() -> dict[str, str]:
     }
 
 
+@router.get("/favicon.svg")
+async def favicon_svg() -> FileResponse:
+    """The Palmful mark, for browser tabs on every page this server renders."""
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
+
+
 @router.get("/favicon.ico")
 async def favicon() -> Response:
-    """No icon yet (it comes with the app's new name); answer quietly instead of a logged 404."""
-    return Response(status_code=204)
+    """Browsers that ignore the <link rel=icon> still ask for this; send them to the SVG."""
+    return RedirectResponse("/favicon.svg", status_code=301)
 
 
 @router.get("/support")

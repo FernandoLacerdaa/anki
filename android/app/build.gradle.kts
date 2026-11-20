@@ -17,7 +17,10 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.anki.companion"
+        // Permanent once uploaded to Google Play, and shared by the phone and watch apps so both
+        // ship in one store listing (they need different versionCodes per release). The Kotlin
+        // package (`namespace`) stays as it was: users never see it.
+        applicationId = "com.palmful.app"
         minSdk = 26
         // Google Play: new apps and updates must target Android 16 (API 36) from Aug 31, 2026.
         targetSdk = 36

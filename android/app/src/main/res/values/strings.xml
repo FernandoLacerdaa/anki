@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Anki Companion</string>
+    <string name="app_name">Palmful</string>
     <!-- What the student sees in the system share sheet. Phrased as the outcome, not the app
-         name: "Anki Companion" says which app, "Add to Anki" says what will happen. -->
-    <string name="share_target_label">Add to Anki</string>
+         name: "Palmful" says which app, "Add to Palmful" says what will happen. -->
+    <string name="share_target_label">Add to Palmful</string>
 </resources>

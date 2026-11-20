@@ -88,7 +88,7 @@ fun LibraryScreen(
         val ready = state as? LibraryUiState.Ready
         ScreenHeader(
             title = if (inFolder) ready?.folder?.name ?: "" else "Your library",
-            eyebrow = if (inFolder) "‹  Library" else "Anki",
+            eyebrow = if (inFolder) "‹  Library" else "Palmful",
             onEyebrowClick = if (inFolder) onBack else null,
             trailing = {
                 if (!inFolder && ready != null) {
@@ -158,7 +158,7 @@ fun LibraryScreen(
                                 if (inFolder) {
                                     "Nothing here yet. Add documents above, or move one in from your library."
                                 } else {
-                                    "Nothing here yet. Add a document above, or share a PDF to Anki from any app."
+                                    "Nothing here yet. Add a document above, or share a PDF to Palmful from any app."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Palmful mark for use inside the app, on the near-black ground. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF8B7CF6" android:pathData="M0.0,54.0 a54.0,54.0 0,1 1,108.0,0 a54.0,54.0 0,1 1,-108.0,0 Z" />
+    <group>
+        <clip-path android:pathData="M0.0,54.0 a54.0,54.0 0,1 1,108.0,0 a54.0,54.0 0,1 1,-108.0,0 Z" />
+        <path android:strokeColor="#FF0B0B10" android:strokeWidth="9.257" android:strokeLineCap="round"
+            android:pathData="M54.0,109.029 Q50.4,75.6 54.514,48.857" />
+        <path android:fillColor="#FF0B0B10" android:pathData="M54.514,47.314 Q74.976,26.602 98.732,52.986 Q76.135,43.173 54.514,47.314 Z M54.514,47.314 Q34.052,26.602 10.297,52.986 Q32.893,43.173 54.514,47.314 Z M54.514,47.314 Q56.542,22.392 86.736,26.636 Q66.453,32.654 54.514,47.314 Z M54.514,47.314 Q52.486,22.392 22.292,26.636 Q42.576,32.654 54.514,47.314 Z" />
+    </group>
+</vector>
