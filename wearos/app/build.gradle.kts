@@ -6,16 +6,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing and the production server come from ~/.gradle/gradle.properties (or -P flags),
+// never from this repo — the same property names as the phone app. See README "Releasing".
+fun prop(name: String): String? = (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+
+val buildingRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+
 android {
     namespace = "com.anki.wearos"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.anki.wearos"
         minSdk = 30 // Wear OS 3+
-        targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        // Google Play: Wear OS apps must target Android 15 (API 35) from Aug 31, 2026.
+        targetSdk = 35
+        versionCode = prop("ankiVersionCode")?.toInt() ?: 1
+        versionName = prop("ankiVersionName") ?: "1.0.0"
 
         // The backend address, as a build-time setting — the same flag the companion app takes, so
         // one value configures both clients:
@@ -24,13 +31,30 @@ android {
         //
         // It was a constant in NetworkModule.kt, which meant every DHCP change was a source edit
         // in two different repos' worth of Kotlin. Default stays the emulator's host alias.
-        val ankiBaseUrl = (project.findProperty("ankiBaseUrl") as String?) ?: "http://10.0.2.2:8000/"
+        val ankiBaseUrl = prop("ankiBaseUrl") ?: "http://10.0.2.2:8000/"
         buildConfigField("String", "ANKI_BASE_URL", "\"$ankiBaseUrl\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            prop("ankiKeystore")?.let { storeFile = file(it) }
+            storePassword = prop("ankiKeystorePassword")
+            keyAlias = prop("ankiKeyAlias")
+            keyPassword = prop("ankiKeyPassword")
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (prop("ankiKeystore") != null) signingConfig = signingConfigs.getByName("release")
+            val releaseUrl = prop("ankiReleaseBaseUrl") ?: "https://invalid.example/"
+            if (buildingRelease && (prop("ankiReleaseBaseUrl") == null || !releaseUrl.startsWith("https://"))) {
+                throw GradleException("Set ankiReleaseBaseUrl=https://your-server/ to build a release")
+            }
+            buildConfigField("String", "ANKI_BASE_URL", "\"$releaseUrl\"")
         }
     }
 
@@ -73,7 +97,8 @@ dependencies {
     // Networking — thin client only talks REST, never reasons locally.
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-moshi:2.11.0")
-    implementation("com.squareup.moshi:moshi-kotlin:1.15.1")
+    implementation("com.squareup.moshi:moshi:1.15.2")
+    ksp("com.squareup.moshi:moshi-kotlin-codegen:1.15.2")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // DI — repository pattern, injected into ViewModels, never a static singleton.

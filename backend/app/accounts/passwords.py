@@ -44,3 +44,31 @@ def verify_password(password: str, stored: str | None) -> bool:
 
 def _b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode()
+
+
+# The passwords that top every breach list. Length alone lets "password1" and "12345678" through;
+# these are the first guesses of any attacker, so they are refused outright.
+_COMMON = frozenset(
+    """
+    12345678 123456789 1234567890 12345678910 87654321 11111111 00000000 88888888 123123123
+    password password1 password12 password123 passw0rd p@ssw0rd p@ssword qwerty123 qwertyuiop
+    qwerty12 1q2w3e4r 1q2w3e4r5t 1qaz2wsx zaq12wsx abc12345 abcd1234 iloveyou iloveyou1
+    sunshine princess football baseball welcome1 welcome123 letmein1 admin123 administrator
+    superman starwars trustno1 whatever dragon123 monkey123 computer internet 123qweasd
+    asdfghjkl asdf1234 aa123456 a1234567 changeme
+    """.split()
+)
+
+
+def weakness(password: str, email: str | None = None) -> str | None:
+    """A sentence saying why this password is too easy to guess, or None if it's fine."""
+    lowered = password.lower()
+    if lowered in _COMMON:
+        return "That password is one of the most common — pick something less guessable."
+    if len(set(password)) <= 2:
+        return "That password repeats the same characters — pick something less guessable."
+    if email:
+        local = email.split("@", 1)[0].lower()
+        if len(local) >= 4 and local in lowered:
+            return "Don't use your email address in your password."
+    return None

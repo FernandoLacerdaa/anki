@@ -2,6 +2,7 @@ package com.anki.companion.presentation.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,12 +21,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -37,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.anki.companion.presentation.components.SectionLabel
+import com.anki.companion.presentation.support.Support
 import com.anki.companion.presentation.theme.AnkiShapes
 import com.anki.companion.presentation.theme.AnkiSpacing
 
@@ -49,7 +60,9 @@ import com.anki.companion.presentation.theme.AnkiSpacing
  */
 @Composable
 fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val signedOutBecause by viewModel.signedOutBecause.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val focus = LocalFocusManager.current
     var showPassword by remember { mutableStateOf(false) }
     val submit = {
@@ -89,6 +102,11 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.mode == SignInMode.SIGN_IN) {
+            signedOutBecause?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Spacer(Modifier.height(AnkiSpacing.inner))
 
         if (state.mode == SignInMode.CREATE) {
@@ -99,7 +117,7 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
                 singleLine = true,
                 shape = AnkiShapes.inset,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.PersonFullName },
             )
         }
 
@@ -115,7 +133,8 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
                     imeAction = if (state.mode == SignInMode.FORGOT_EMAIL) ImeAction.Done else ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.fillMaxWidth(),
+                // Lets password managers and Google autofill offer the saved login.
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username + ContentType.EmailAddress },
             )
         } else {
             OutlinedTextField(
@@ -125,8 +144,9 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
                 singleLine = true,
                 shape = AnkiShapes.inset,
                 textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp),
+                supportingText = { Text("Not there? Check spam or promotions.") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.SmsOtpCode },
             )
         }
 
@@ -149,12 +169,32 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentType = if (choosing) ContentType.NewPassword else ContentType.Password
+                },
             )
         }
 
         state.error?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+
+        if (state.mode == SignInMode.CREATE) {
+            Text(
+                buildAnnotatedString {
+                    append("By creating an account you agree to the ")
+                    withLink(LinkAnnotation.Url(Support.url(Support.TERMS))) { append("Terms of use") }
+                    append(" and ")
+                    withLink(LinkAnnotation.Url(Support.url(Support.PRIVACY))) { append("Privacy policy") }
+                    append(".")
+                },
+                style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+            )
         }
 
         Button(
@@ -204,6 +244,19 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
                 TextButton(onClick = { viewModel.goTo(SignInMode.SIGN_IN) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Back to sign in")
                 }
+            }
+        }
+
+        // Signed-out people need help most and have no Account tab to find it in.
+        TextButton(onClick = { Support.open(context, Support.HELP) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Trouble signing in? Get help", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { Support.open(context, Support.PRIVACY) }) {
+                Text("Privacy", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { Support.open(context, Support.TERMS) }) {
+                Text("Terms", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

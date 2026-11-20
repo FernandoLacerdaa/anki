@@ -10,8 +10,12 @@ account signed-out and unreachable, and safe to purge again.
 import structlog
 from sqlalchemy.orm import Session
 
+from app.accounts.email_verification import send_quietly
+from app.config import get_settings
+from app.core.queue.base import TaskQueue
 from app.db.base import Base, SessionLocal
 from app.db.models import (
+    AuthSession,
     Concept,
     ConceptDimension,
     ConceptEdge,
@@ -27,6 +31,25 @@ from app.db.models import (
 from app.pipeline.study_space.deletion import purge_study_space
 
 logger = structlog.get_logger()
+
+
+def begin_deletion(db: Session, task_queue: TaskQueue, user: User) -> None:
+    """Signs every device out and frees the email now; the purge runs in the background. Shared by
+    the in-app button and the public web form (/delete-account) Google Play requires."""
+    address = user.email
+    db.query(AuthSession).filter(AuthSession.user_id == user.id).delete(synchronize_session=False)
+    user.email = f"deleted-{user.id}@deleted.invalid"
+    user.password_hash = None
+    user.email_verified_at = None
+    db.commit()
+    task_queue.enqueue(delete_account, user.id)
+    app = get_settings().app_name
+    send_quietly(
+        address,
+        f"Your {app} account was deleted",
+        f"Your {app} account and everything in it — uploads, Study Spaces, progress — is being deleted. "
+        "This can't be undone. You can sign up again with this email whenever you like.",
+    )
 
 
 def delete_account(user_id: str) -> None:

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Release posture: no cleartext, anywhere. HTTPS only.
+
+    Development against a self-hosted HTTP backend is handled by src/debug/res/xml/ overriding this
+    file in debug builds, rather than by punching a permanent hole here. If this app is ever
+    published, plain HTTP must not be something it is capable of.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

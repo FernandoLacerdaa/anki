@@ -37,13 +37,26 @@ class SessionStore @Inject constructor(@ApplicationContext context: Context) {
     fun save(token: String, email: String) {
         prefs.edit().putString(KEY_TOKEN, token).putString(KEY_EMAIL, email).apply()
         this.token = token
+        _endedBecause.value = null
         _state.value = SessionState.SignedIn(email)
     }
 
-    fun clear() {
+    /** Why the last session ended, when it wasn't the student's own choice — shown once on the
+     * sign-in screen, so being bounced there isn't a mystery. Cleared when they sign in again. */
+    private val _endedBecause = MutableStateFlow<String?>(null)
+    val endedBecause: StateFlow<String?> = _endedBecause.asStateFlow()
+
+    fun clear(reason: String? = null) {
         prefs.edit().clear().apply()
         token = null
+        _endedBecause.value = reason
         _state.value = SessionState.SignedOut
+    }
+
+    /** The account moved to a new email; the token is unchanged. */
+    fun updateEmail(email: String) {
+        val current = token ?: return
+        save(current, email)
     }
 
     private fun read(): SessionState {

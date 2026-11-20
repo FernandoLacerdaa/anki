@@ -2,6 +2,10 @@ package com.anki.companion.data.api
 
 import com.anki.companion.data.api.dto.AccountDeleteRequest
 import com.anki.companion.data.api.dto.AccountDto
+import com.anki.companion.data.api.dto.EmailChangeRequest
+import com.anki.companion.data.api.dto.EmailCodeRequest
+import com.anki.companion.data.api.dto.EmailCodeResult
+import com.anki.companion.data.api.dto.ProfileUpdateRequest
 import com.anki.companion.data.api.dto.AchievementsDto
 import com.anki.companion.data.api.dto.DeviceDto
 import com.anki.companion.data.api.dto.PasswordChangeRequest
@@ -27,7 +31,10 @@ import retrofit2.http.GET
 import retrofit2.http.PUT
 import retrofit2.http.POST
 import retrofit2.http.Multipart
+import okhttp3.ResponseBody
+import retrofit2.http.PATCH
 import retrofit2.http.Part
+import retrofit2.http.Streaming
 import retrofit2.http.Path
 
 /** Every method maps 1:1 onto an existing backend endpoint (Steps 1-4 + FINAL_STEP) — the
@@ -72,6 +79,28 @@ interface AnkiApiService {
 
     @POST("api/v1/account/delete")
     suspend fun deleteAccount(@Body request: AccountDeleteRequest): Response<Unit>
+
+    @PATCH("api/v1/account")
+    suspend fun updateProfile(@Body request: ProfileUpdateRequest): Response<Unit>
+
+    /** (Re)sends the code that confirms the account's current email. */
+    @POST("api/v1/account/email/send-code")
+    suspend fun sendEmailCode(): Response<Unit>
+
+    /** Sends a code to the new address; the account only moves once it comes back. */
+    @POST("api/v1/account/email/change")
+    suspend fun changeEmail(@Body request: EmailChangeRequest): Response<Unit>
+
+    @POST("api/v1/account/email/verify")
+    suspend fun verifyEmail(@Body request: EmailCodeRequest): EmailCodeResult
+
+    @POST("api/v1/account/devices/sign-out-others")
+    suspend fun signOutOtherDevices(): Response<Unit>
+
+    /** The account's data as one JSON file, streamed straight into the file the student picked. */
+    @Streaming
+    @GET("api/v1/account/export")
+    suspend fun exportData(): ResponseBody
 
     /** `folderId` files the new Study Space as part of the same request; null leaves it unfiled.
      * A null @Part is omitted from the request entirely, which the backend reads as "no folder". */

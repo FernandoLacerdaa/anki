@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.api.v1.router import api_router
+from app.web.pages import router as pages_router
 from app.config import get_settings
 from app.db.base import engine
 
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
     app.include_router(api_router)
+    app.include_router(pages_router)
     return app
 
 

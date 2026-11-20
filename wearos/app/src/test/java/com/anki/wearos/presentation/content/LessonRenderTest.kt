@@ -22,7 +22,6 @@ import com.anki.wearos.presentation.RoundWatch
 import com.anki.wearos.presentation.ScreenRenderer
 import com.anki.wearos.presentation.theme.AnkiWearTheme
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -101,7 +100,7 @@ class LessonRenderTest {
 
     private fun fixtures(): List<Triple<String, String, NotificationDto>> {
         val dir = System.getProperty("lessonFixtures").orEmpty().takeIf { it.isNotBlank() } ?: return emptyList()
-        val adapter = Moshi.Builder().add(KotlinJsonAdapterFactory()).build().adapter(NotificationDto::class.java)
+        val adapter = Moshi.Builder().build().adapter(NotificationDto::class.java)
         return File(dir).listFiles { f -> f.extension == "json" }.orEmpty().sortedBy { it.name }.map {
             Triple(it.nameWithoutExtension, "Maximum Likelihood Estimation in Linear Models", adapter.fromJson(it.readText())!!)
         }

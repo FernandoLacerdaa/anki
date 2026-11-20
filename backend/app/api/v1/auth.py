@@ -3,12 +3,14 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.accounts import pairing, password_reset, throttle
+from app.accounts import email_verification, pairing, password_reset, throttle
+from app.accounts.deletion import begin_deletion
 from app.accounts.deps import get_current_session, get_current_user
-from app.accounts.passwords import MAX_LENGTH, MIN_LENGTH, hash_password, verify_password
+from app.accounts.passwords import MAX_LENGTH, MIN_LENGTH, hash_password, verify_password, weakness
 from app.accounts.sessions import create_session
 from app.db.models import AuthSession, User
-from app.dependencies import get_db
+from app.core.queue.base import TaskQueue
+from app.dependencies import get_db, get_task_queue
 from app.schemas.account import (
     PairingConfirmRequest,
     PairingPollRequest,
@@ -20,6 +22,7 @@ from app.schemas.account import (
     SignInRequest,
     SignUpRequest,
     UserResponse,
+    WebDeleteRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -33,14 +36,29 @@ def _client(request: Request) -> str:
 
 
 def _user(user: User) -> UserResponse:
-    return UserResponse(id=user.id, email=user.email, display_name=user.display_name)
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        email_verified=user.email_verified_at is not None,
+    )
 
 
-def check_new_password(password: str) -> None:
+def valid_email(raw: str) -> str:
+    email = raw.strip().lower()
+    if not _EMAIL.match(email):
+        raise HTTPException(status_code=422, detail="That doesn't look like an email address.")
+    return email
+
+
+def check_new_password(password: str, email: str | None = None) -> None:
     if len(password) < MIN_LENGTH:
         raise HTTPException(status_code=422, detail=f"Use at least {MIN_LENGTH} characters for your password.")
     if len(password) > MAX_LENGTH:
         raise HTTPException(status_code=422, detail=f"Use at most {MAX_LENGTH} characters for your password.")
+    problem = weakness(password, email)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
 
 
 @router.post("/signup", response_model=SessionResponse, status_code=201)
@@ -50,10 +68,8 @@ async def sign_up(request: SignUpRequest, http: Request, db: Session = Depends(g
     if throttle.signups_by_ip.blocked(ip):
         raise HTTPException(status_code=429, detail=_TOO_MANY)
 
-    email = request.email.strip().lower()
-    if not _EMAIL.match(email):
-        raise HTTPException(status_code=422, detail="That doesn't look like an email address.")
-    check_new_password(request.password)
+    email = valid_email(request.email)
+    check_new_password(request.password, email)
     if db.query(User.id).filter(User.email == email).first() is not None:
         raise HTTPException(status_code=409, detail="There's already an account with this email. Sign in instead.")
 
@@ -63,6 +79,8 @@ async def sign_up(request: SignUpRequest, http: Request, db: Session = Depends(g
     db.add(user)
     db.commit()
     db.refresh(user)
+    # The confirmation code goes out now, while the student is still looking at the app.
+    email_verification.send_code(db, user, user.email)
     return SessionResponse(token=create_session(db, user, request.device), user=_user(user))
 
 
@@ -154,7 +172,7 @@ async def forgot_password(request: PasswordForgotRequest, http: Request, db: Ses
 async def reset_password(request: PasswordResetRequest, db: Session = Depends(get_db)) -> SessionResponse:
     """The code from the email plus a new password. Signs every device out — including any the
     old password was used on — and signs THIS device back in."""
-    check_new_password(request.new_password)
+    check_new_password(request.new_password, request.email.strip().lower())
     user = password_reset.reset_password(db, request.email.strip().lower(), request.code, request.new_password)
     if user is None:
         raise HTTPException(
@@ -162,3 +180,25 @@ async def reset_password(request: PasswordResetRequest, db: Session = Depends(ge
             detail="That code isn't right or has expired. Ask for a new one.",
         )
     return SessionResponse(token=create_session(db, user, request.device), user=_user(user))
+
+
+@router.post("/delete-account", status_code=202)
+async def delete_account_from_web(
+    request: WebDeleteRequest,
+    http: Request,
+    db: Session = Depends(get_db),
+    task_queue: TaskQueue = Depends(get_task_queue),
+) -> Response:
+    """The public web form Google Play requires (/delete-account), for someone who no longer has
+    the app installed: email + password, no session. Same deletion as the in-app button."""
+    ip = _client(http)
+    email = request.email.strip().lower()
+    if throttle.web_deletions_by_ip.blocked(ip) or throttle.failed_logins_by_email.blocked(email):
+        raise HTTPException(status_code=429, detail=_TOO_MANY)
+    throttle.web_deletions_by_ip.hit(ip)
+    user = db.query(User).filter(User.email == email).first()
+    if not verify_password(request.password, user.password_hash if user else None):
+        throttle.failed_logins_by_email.hit(email)
+        raise HTTPException(status_code=401, detail="Wrong email or password.")
+    begin_deletion(db, task_queue, user)
+    return Response(status_code=202)

@@ -54,7 +54,16 @@ pairings_by_ip = SlidingWindow(limit=20, window_seconds=10 * 60)
 reset_requests_by_email = SlidingWindow(limit=3, window_seconds=15 * 60)
 reset_requests_by_ip = SlidingWindow(limit=10, window_seconds=15 * 60)
 
+# Confirmation emails (verify / change address) and wrong codes typed, per account.
+email_codes_by_user = SlidingWindow(limit=5, window_seconds=60 * 60)
+email_code_guesses_by_user = SlidingWindow(limit=10, window_seconds=15 * 60)
+# Web deletion requests per client address — each one runs a full password check.
+web_deletions_by_ip = SlidingWindow(limit=10, window_seconds=15 * 60)
+
 ALL = (
+    email_codes_by_user,
+    email_code_guesses_by_user,
+    web_deletions_by_ip,
     failed_logins_by_email,
     failed_logins_by_ip,
     signups_by_ip,

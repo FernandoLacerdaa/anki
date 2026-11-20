@@ -145,6 +145,7 @@ def test_every_api_route_except_sign_in_and_pairing_requires_a_signed_in_device(
         "/api/v1/auth/watch/poll",
         "/api/v1/auth/password/forgot",
         "/api/v1/auth/password/reset",
+        "/api/v1/auth/delete-account",  # Google Play's web deletion form: email + password, no session
     }
     checked = 0
     for path, operations in app.openapi()["paths"].items():

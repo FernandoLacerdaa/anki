@@ -209,6 +209,13 @@ thread needs the same treatment.
   forgotten password is reset with a six-digit emailed code (`password_resets`, hashed, 15 minutes,
   five guesses); `EMAIL_BACKEND=console` (default) writes the email to the server log instead of
   sending it, `smtp` sends it (`SMTP_*` settings, `app/core/email/`).
+- **Email codes** (`app/accounts/email_verification.py`): confirming the account's address and moving
+  to a new one share one table; the email only changes when the new inbox returns the code. The
+  public pages (`app/web/pages.py`: /support, /privacy, /terms, /delete-account) are what the Play
+  listing links to; `POST /auth/delete-account` is deliberately public (email + password).
+- **Client JSON uses generated Moshi adapters** — every DTO needs `@JsonClass(generateAdapter = true)`;
+  there is no reflection fallback, so a missing annotation fails at runtime, not compile time.
+  Release builds are R8-shrunk and need `ankiReleaseBaseUrl=https://…` (README "Releasing").
 - **Every id in a URL goes through `app/accounts/ownership.py`** (`owned_space`, `owned_concept`,
   `owned_notification`, `owned_expansion`), which answers 404 for another user's row. A new route that
   takes an id and skips this is a data leak between users.

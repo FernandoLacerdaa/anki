@@ -4,7 +4,6 @@ import com.anki.companion.BuildConfig
 import com.anki.companion.data.api.AnkiApiService
 import com.anki.companion.data.auth.AuthInterceptor
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,13 +27,16 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideMoshi(): Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+    fun provideMoshi(): Moshi = Moshi.Builder().build() // adapters are generated (@JsonClass)
 
     @Provides
     @Singleton
     fun provideOkHttpClient(auth: AuthInterceptor): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(auth)
-        .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
+        .apply {
+            // Request lines in Logcat help in development; a release build logs nothing.
+            if (BuildConfig.DEBUG) addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
+        }
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(5, TimeUnit.MINUTES)  // the upload itself: large PDFs on a weak connection
         .readTimeout(60, TimeUnit.SECONDS)

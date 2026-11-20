@@ -7,7 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import com.anki.companion.data.auth.SessionState
 import com.anki.companion.data.auth.SessionStore
@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AnkiCompanionTheme {
-                val state by session.state.collectAsState()
+                val state by session.state.collectAsStateWithLifecycle()
                 // Signed out is a whole-app state, not a screen in the graph: the library and the
                 // tabs simply don't exist without an account. A 401 anywhere clears the session
                 // (AuthInterceptor), which lands here.

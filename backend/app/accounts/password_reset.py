@@ -70,6 +70,9 @@ def reset_password(db: Session, email: str, code: str, new_password: str) -> Use
         return None
 
     user.password_hash = hash_password(new_password)
+    # The code arrived in this inbox, which is exactly what confirming an email proves.
+    if user.email_verified_at is None:
+        user.email_verified_at = datetime.now(timezone.utc)
     db.delete(reset)
     # Whoever knew the old password is signed out everywhere.
     db.query(AuthSession).filter(AuthSession.user_id == user.id).delete(synchronize_session=False)

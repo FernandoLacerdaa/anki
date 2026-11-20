@@ -117,6 +117,16 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: str | None = None
 
+    # What students see in emails and on the public pages (/support, /privacy, /terms,
+    # /delete-account). One place to change when the app is renamed before launch.
+    app_name: str = "Anki"
+    # Where "Contact support" goes, from the apps and the web pages.
+    support_email: str = "support@localhost"
+    # Who runs the service, as named in the privacy policy and terms (a person or a company).
+    operator_name: str = "The developer"
+    # The public address of this server, used for links inside emails.
+    public_url: str = "http://localhost:8000"
+
     # Background jobs (expansion, pool warming, notifications) only run for users seen within this
     # many days, so an abandoned account stops costing LLM calls.
     background_active_days: int = 14

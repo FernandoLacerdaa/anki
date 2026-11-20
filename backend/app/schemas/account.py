@@ -23,6 +23,7 @@ class UserResponse(BaseModel):
     id: str
     email: str
     display_name: str | None
+    email_verified: bool = False
 
 
 class SessionResponse(BaseModel):
@@ -71,8 +72,10 @@ class AccountResponse(BaseModel):
     id: str
     email: str
     display_name: str | None
+    email_verified: bool
     created_at: datetime
     limits: LimitsResponse
+    support_email: str
 
 
 class DeviceResponse(BaseModel):
@@ -101,3 +104,26 @@ class PasswordResetRequest(BaseModel):
     code: str = Field(max_length=16)
     new_password: str
     device: Device = "phone"
+
+
+class EmailChangeRequest(BaseModel):
+    new_email: str = Field(max_length=255)
+    password: str
+
+
+class EmailCodeRequest(BaseModel):
+    code: str = Field(max_length=16)
+
+
+class EmailCodeResponse(BaseModel):
+    status: Literal["verified", "changed"]
+    email: str
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, max_length=80)
+
+
+class WebDeleteRequest(BaseModel):
+    email: str = Field(max_length=255)
+    password: str

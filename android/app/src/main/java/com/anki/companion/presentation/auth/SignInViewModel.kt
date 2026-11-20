@@ -3,6 +3,7 @@ package com.anki.companion.presentation.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anki.companion.data.api.userMessage
+import com.anki.companion.data.auth.SessionStore
 import com.anki.companion.data.repository.AccountRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +46,13 @@ data class SignInUiState(
 /** Sign in, create an account, or reset a forgotten password. Success needs no navigation: saving
  * the session flips the app's session state, and MainActivity swaps this screen for the library. */
 @HiltViewModel
-class SignInViewModel @Inject constructor(private val account: AccountRepository) : ViewModel() {
+class SignInViewModel @Inject constructor(
+    private val account: AccountRepository,
+    session: SessionStore,
+) : ViewModel() {
+
+    /** Why the app was signed out, if it wasn't the student's choice (see [SessionStore.clear]). */
+    val signedOutBecause: StateFlow<String?> = session.endedBecause
 
     private val _state = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = _state.asStateFlow()

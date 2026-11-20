@@ -1174,3 +1174,78 @@ cutting the watch off — run live against the real server with a throwaway acco
 - **Throttles are in memory**, per API process — right for one instance, not for several.
 - **Tokens are in the apps' private storage**, not the Android Keystore.
 - **The existing library is moved by a command** (`make claim`), not in the app.
+
+## Getting ready for Google Play: complete accounts, public pages, and light release builds
+
+Asked for: a review before launch — the app working smoothly and lightly, and sign-in that gives
+students every kind of self-service support they might need.
+
+**Accounts, completed.**
+- **Confirm your email.** Sign-up emails a six-digit code (`email_verifications`, hashed, 30 minutes,
+  five guesses); the Account tab shows "Confirm your email" until it's typed. Unconfirmed accounts
+  work normally — the point is catching a mistyped address while its owner can still fix it. A
+  password reset confirms the email too, since the code arrived in that inbox.
+- **Change email** asks for the password, sends a code to the *new* address, and only moves the
+  account when it comes back; the old address is told. An address someone else claimed in the
+  meantime is refused.
+- **Edit name**, **sign out everywhere else**, and **download my data** (`GET /account/export`, one
+  JSON file saved through the system "save as" sheet — no storage permission).
+- **Weak passwords refused**: the most common breach-list passwords, one repeated character, and
+  passwords containing the email's name part.
+- **Security emails**: password changed, email changed (to the old address), account deleted.
+- **Signed out without asking** (password changed elsewhere, device removed, idle 60 days): the
+  sign-in screen now says why, instead of the app silently showing it.
+- **Sign-in screen**: autofill hints, so Google Password Manager and others offer and save the login;
+  the code field hints "check spam"; sign-up states the Terms and Privacy policy with links; "Trouble
+  signing in? Get help" for the people who most need it and can't reach the Account tab.
+- **Account → Help**: help center, a pre-filled support email (app version, phone, Android version and
+  account — nothing sent until the student presses Send), privacy policy, terms, and the app version.
+
+**Public pages** (`app/web/pages.py`), served by the API, no sign-in, no third-party scripts:
+`/support` (FAQ: forgotten password, missing codes, lockouts, watch sign-in, lost device, limits,
+export, deletion), `/privacy`, `/terms`, and `/delete-account` — the web deletion form Google Play
+requires for any app with sign-up (`POST /api/v1/auth/delete-account`, email + password, throttled).
+Names come from `APP_NAME`, `SUPPORT_EMAIL`, `OPERATOR_NAME`, so a rename is configuration.
+
+**Lighter, faster builds.**
+- Phone moved to the watch's toolchain (Gradle 9.4.1, AGP 9.2.1, Kotlin 2.2.10, Hilt 2.57.2) with
+  Compose BOM 2025.08. Targets: phone **API 36**, watch **API 35** — Play's floor from Aug 31, 2026.
+- Release builds run R8 with resource shrinking: **phone 12 MB → 1.5 MB, watch 21.6 MB → 2.0 MB**.
+- JSON adapters are generated at compile time (`@JsonClass` + moshi-kotlin-codegen) instead of
+  Moshi's reflection adapter, so kotlin-reflect is gone and the first request is faster.
+- Removed unused CameraX from the phone; HTTP logging only in debug builds; phone screens collect
+  state only while visible (`collectAsStateWithLifecycle`).
+- Cloud backup is off on both apps: the only local data is the session token, which must not be
+  restored onto another device. The watch now refuses cleartext HTTP in release, like the phone.
+
+### Releasing
+
+Put these in `~/.gradle/gradle.properties` (never in the repo):
+
+```properties
+ankiReleaseBaseUrl=https://api.your-domain/
+ankiKeystore=/path/to/upload-key.jks
+ankiKeystorePassword=…
+ankiKeyAlias=upload
+ankiKeyPassword=…
+```
+
+then `./gradlew :app:bundleRelease -PankiVersionCode=N -PankiVersionName=1.0.N` in `android/` and
+`wearos/`. A release build stops with an error if `ankiReleaseBaseUrl` is missing or isn't https.
+
+### Known limitations
+
+- **Not run on a device.** The phone and watch weren't attached during this pass: both apps compile,
+  release builds shrink cleanly, and the backend flows were checked live against Docker (sign-up →
+  code → confirmed, export, weak password, web deletion), but the new Account and sign-in screens
+  have not been seen on the phone.
+- **The name and package ids.** "Anki" is a registered trademark, and the application ids
+  (`com.anki.companion`, `com.anki.wearos`) are permanent once uploaded to Play — pick the new name
+  and ids before the first upload.
+- **No real email yet.** Codes go to the server log until `EMAIL_BACKEND=smtp` is configured; without
+  it, nobody can confirm an email or reset a password in production.
+- **The privacy policy and terms are a plain-language draft** written from what the code does. Have
+  them read by someone qualified for the countries you launch in before relying on them.
+- **No Sign in with Google.** It needs an OAuth client in Google Cloud for the final package name
+  and signing key, so it waits for the rename.
+- Throttles are in memory, per API process (unchanged).

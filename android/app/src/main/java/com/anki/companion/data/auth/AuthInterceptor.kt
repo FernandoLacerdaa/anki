@@ -24,7 +24,9 @@ class AuthInterceptor @Inject constructor(private val session: SessionStore) : I
             chain.request()
         }
         val response = chain.proceed(request)
-        if (response.code == 401 && token != null && token == session.token) session.clear()
+        if (response.code == 401 && token != null && token == session.token) {
+            session.clear(reason = "You were signed out — your password changed, this device was removed, or it wasn't used for a while. Sign in again.")
+        }
         return response
     }
 }

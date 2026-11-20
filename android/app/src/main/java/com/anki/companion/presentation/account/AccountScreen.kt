@@ -1,6 +1,10 @@
 package com.anki.companion.presentation.account
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,22 +24,28 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.anki.companion.BuildConfig
 import com.anki.companion.data.api.dto.DeviceDto
 import com.anki.companion.data.api.dto.UsageDto
 import com.anki.companion.presentation.components.AnkiCard
@@ -44,6 +54,7 @@ import com.anki.companion.presentation.components.ProgressTrack
 import com.anki.companion.presentation.components.ScreenHeader
 import com.anki.companion.presentation.components.SectionLabel
 import com.anki.companion.presentation.components.SkeletonBlock
+import com.anki.companion.presentation.support.Support
 import com.anki.companion.presentation.theme.AnkiPalette
 import com.anki.companion.presentation.theme.AnkiShapes
 import com.anki.companion.presentation.theme.AnkiSpacing
@@ -62,9 +73,16 @@ import java.time.ZoneOffset
  */
 @Composable
 fun AccountScreen(viewModel: AccountViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsState()
-    val watch by viewModel.watch.collectAsState()
-    val dialog by viewModel.dialog.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val watch by viewModel.watch.collectAsStateWithLifecycle()
+    val dialog by viewModel.dialog.collectAsStateWithLifecycle()
+    val exportState by viewModel.export.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // The system "save as" sheet: the student picks where the file goes (Downloads, Drive, …), so
+    // the app needs no storage permission.
+    val saveExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportTo { context.contentResolver.openOutputStream(uri) }
+    }
 
     Column(
         modifier = Modifier
@@ -86,16 +104,50 @@ fun AccountScreen(viewModel: AccountViewModel = hiltViewModel()) {
             )
 
             is AccountUiState.Ready -> LazyColumn(verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between)) {
+                val account = current.account
+                if (!account.emailVerified) {
+                    item(key = "confirm") {
+                        AnkiCard {
+                            Text("Confirm your email", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "We sent a 6-digit code to ${account.email}. Confirming means you can always get back in if you forget your password.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(AnkiSpacing.inner))
+                            Row(horizontalArrangement = Arrangement.spacedBy(AnkiSpacing.between)) {
+                                Button(onClick = { viewModel.confirmEmail(resend = false) }, shape = AnkiShapes.button) {
+                                    Text("Enter code")
+                                }
+                                TextButton(onClick = { viewModel.confirmEmail(resend = true) }) { Text("Send a new code") }
+                            }
+                        }
+                    }
+                }
+
                 item(key = "who") {
                     AnkiCard {
-                        current.account.displayName?.let {
-                            Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    account.displayName ?: "Add your name",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (account.displayName != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { viewModel.openDialog(AccountDialog.EditName()) }) { Text("Edit") }
                         }
-                        Text(
-                            current.account.email,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(account.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    if (account.emailVerified) "Confirmed" else "Not confirmed yet",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (account.emailVerified) AnkiPalette.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { viewModel.openDialog(AccountDialog.ChangeEmail()) }) { Text("Change") }
+                        }
                     }
                 }
 
@@ -103,13 +155,13 @@ fun AccountScreen(viewModel: AccountViewModel = hiltViewModel()) {
                 item(key = "uploads") {
                     UsageCard(
                         title = "Uploads",
-                        usage = current.account.limits.uploads,
+                        usage = account.limits.uploads,
                         period = "in the last 30 days",
-                        footnote = "Files up to ${current.account.limits.maxUploadMb} MB each.",
+                        footnote = "Files up to ${account.limits.maxUploadMb} MB each.",
                     )
                 }
                 item(key = "lessons") {
-                    UsageCard(title = "Lessons", usage = current.account.limits.lessons, period = "in the last 24 hours")
+                    UsageCard(title = "Lessons", usage = account.limits.lessons, period = "in the last 24 hours")
                 }
 
                 item(key = "watch-label") { Section("Your watch") }
@@ -125,17 +177,65 @@ fun AccountScreen(viewModel: AccountViewModel = hiltViewModel()) {
                 items(current.devices.size, key = { "device-" + current.devices[it].id }) { index ->
                     DeviceRow(current.devices[index], onSignOut = viewModel::signOutDevice)
                 }
+                if (current.devices.count { !it.current } > 1) {
+                    item(key = "sign-out-others") {
+                        TextButton(onClick = { viewModel.openDialog(AccountDialog.SignOutOthers) }) {
+                            Text("Sign out everywhere else")
+                        }
+                    }
+                }
+
+                item(key = "security-label") { Section("Security and data") }
+                item(key = "security") {
+                    AnkiCard {
+                        LinkRow("Change password", "Signs out your other devices") {
+                            viewModel.openDialog(AccountDialog.ChangePassword())
+                        }
+                        LinkRow(
+                            "Download my data",
+                            when (val e = exportState) {
+                                ExportState.Idle -> "Your account, Study Spaces and history as a file"
+                                ExportState.Working -> "Preparing your file…"
+                                ExportState.Saved -> "Saved. Look in the folder you picked."
+                                is ExportState.Failed -> e.message
+                            },
+                            subtitleColor = when (exportState) {
+                                ExportState.Saved -> AnkiPalette.success
+                                is ExportState.Failed -> MaterialTheme.colorScheme.error
+                                else -> null
+                            },
+                        ) { saveExport.launch("my-data.json") }
+                    }
+                }
+
+                item(key = "help-label") { Section("Help") }
+                item(key = "help") {
+                    AnkiCard {
+                        LinkRow("Help center", "Answers to common questions") { Support.open(context, Support.HELP) }
+                        LinkRow("Contact support", account.supportEmail ?: "Email us") {
+                            val to = account.supportEmail
+                            if (to != null) Support.email(context, to, account.email) else Support.open(context, Support.HELP)
+                        }
+                        LinkRow("Privacy policy") { Support.open(context, Support.PRIVACY) }
+                        LinkRow("Terms of use") { Support.open(context, Support.TERMS) }
+                    }
+                }
 
                 item(key = "actions") {
                     Column(modifier = Modifier.padding(top = AnkiSpacing.inner)) {
-                        TextButton(onClick = { viewModel.openDialog(AccountDialog.ChangePassword()) }) {
-                            Text("Change password")
-                        }
                         TextButton(onClick = { viewModel.openDialog(AccountDialog.SignOut) }) { Text("Sign out") }
                         TextButton(onClick = { viewModel.openDialog(AccountDialog.DeleteAccount()) }) {
                             Text("Delete account", color = MaterialTheme.colorScheme.error)
                         }
                     }
+                }
+                item(key = "version") {
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = AnkiSpacing.inner),
+                    )
                 }
                 item(key = "end") { Spacer(Modifier.height(AnkiSpacing.sectionGap)) }
             }
@@ -154,8 +254,158 @@ fun AccountScreen(viewModel: AccountViewModel = hiltViewModel()) {
             onSubmit = viewModel::deleteAccount,
             onDismiss = viewModel::closeDialog,
         )
+        is AccountDialog.SignOutOthers -> AnkiDialog(
+            title = "Sign out everywhere else?",
+            body = { Text("Every other phone, watch and browser is signed out straight away. This phone stays signed in.") },
+            confirm = { TextButton(onClick = viewModel::signOutOthers) { Text("Sign out others") } },
+            onDismiss = viewModel::closeDialog,
+        )
+        is AccountDialog.EditName -> EditNameDialog(
+            state = open,
+            initial = (state as? AccountUiState.Ready)?.account?.displayName.orEmpty(),
+            onSubmit = viewModel::updateName,
+            onDismiss = viewModel::closeDialog,
+        )
+        is AccountDialog.ChangeEmail -> ChangeEmailDialog(
+            state = open,
+            onSubmit = viewModel::requestEmailChange,
+            onDismiss = viewModel::closeDialog,
+        )
+        is AccountDialog.EnterCode -> EnterCodeDialog(
+            state = open,
+            onSubmit = viewModel::submitCode,
+            onResend = viewModel::resendCode,
+            onDismiss = viewModel::closeDialog,
+        )
         null -> Unit
     }
+}
+
+@Composable
+private fun LinkRow(
+    title: String,
+    subtitle: String? = null,
+    subtitleColor: androidx.compose.ui.graphics.Color? = null,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = AnkiSpacing.touchTarget)
+            .clickable(onClick = onClick)
+            .padding(vertical = AnkiSpacing.tight),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        subtitle?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun EditNameDialog(state: AccountDialog.EditName, initial: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AnkiDialog(
+        title = "Your name",
+        body = {
+            Column(verticalArrangement = Arrangement.spacedBy(AnkiSpacing.inner)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(80) },
+                    label = { Text("Name (optional)") },
+                    singleLine = true,
+                    shape = AnkiShapes.inset,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSubmit(name) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirm = { TextButton(onClick = { onSubmit(name) }, enabled = !state.working) { Text(if (state.working) "Saving…" else "Save") } },
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun ChangeEmailDialog(state: AccountDialog.ChangeEmail, onSubmit: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    AnkiDialog(
+        title = "Change email",
+        body = {
+            Column(verticalArrangement = Arrangement.spacedBy(AnkiSpacing.inner)) {
+                Text("We'll send a code to the new address. Your account only moves once you type it in.")
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("New email") },
+                    singleLine = true,
+                    shape = AnkiShapes.inset,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                PasswordField(password, { password = it }, "Your password")
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirm = {
+            TextButton(
+                onClick = { onSubmit(email, password) },
+                enabled = !state.working && email.contains('@') && password.isNotEmpty(),
+            ) { Text(if (state.working) "Sending…" else "Send code") }
+        },
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun EnterCodeDialog(
+    state: AccountDialog.EnterCode,
+    onSubmit: (String) -> Unit,
+    onResend: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var code by remember(state.sentTo) { mutableStateOf("") }
+    state.done?.let { message ->
+        AnkiDialog(
+            title = if (state.newEmail != null) "Email changed" else "Email confirmed",
+            body = { Text(message) },
+            confirm = { TextButton(onClick = onDismiss) { Text("Done") } },
+            onDismiss = onDismiss,
+            showCancel = false,
+        )
+        return
+    }
+    AnkiDialog(
+        title = "Enter the code",
+        body = {
+            Column(verticalArrangement = Arrangement.spacedBy(AnkiSpacing.inner)) {
+                Text("We emailed a 6-digit code to ${state.sentTo}. It works for 30 minutes. Check spam if it isn't there.")
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { value -> code = value.filter(Char::isDigit).take(6) },
+                    label = { Text("6-digit code") },
+                    singleLine = true,
+                    shape = AnkiShapes.inset,
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (code.length == 6) onSubmit(code) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                TextButton(onClick = onResend, enabled = !state.working) { Text("Send a new code") }
+            }
+        },
+        confirm = {
+            TextButton(onClick = { onSubmit(code) }, enabled = !state.working && code.length == 6) {
+                Text(if (state.working) "Checking…" else "Confirm")
+            }
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
@@ -315,7 +565,7 @@ private fun ChangePasswordDialog(
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(AnkiSpacing.inner)) {
                 PasswordField(current, { current = it }, "Current password")
-                PasswordField(new, { new = it }, "New password (8+ characters)")
+                PasswordField(new, { new = it }, "New password (8+ characters)", isNew = true)
                 Text(
                     "Other devices will be signed out, including your watch.",
                     style = MaterialTheme.typography.bodySmall,
@@ -346,6 +596,10 @@ private fun DeleteAccountDialog(
             Column(verticalArrangement = Arrangement.spacedBy(AnkiSpacing.inner)) {
                 Text("This deletes every document, your progress and your streak, on all devices. It can't be undone.")
                 PasswordField(password, { password = it }, "Your password")
+                Text(
+                    "Forgot your password? Sign out, tap “Forgot password?”, then come back here.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -359,16 +613,20 @@ private fun DeleteAccountDialog(
 }
 
 @Composable
-private fun PasswordField(value: String, onChange: (String) -> Unit, label: String) {
+private fun PasswordField(value: String, onChange: (String) -> Unit, label: String, isNew: Boolean = false) {
+    var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = true,
         shape = AnkiShapes.inset,
-        visualTransformation = PasswordVisualTransformation(),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide" else "Show") } },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentType = if (isNew) ContentType.NewPassword else ContentType.Password },
     )
 }
 
@@ -379,13 +637,18 @@ private fun AnkiDialog(
     body: @Composable () -> Unit,
     confirm: @Composable () -> Unit,
     onDismiss: () -> Unit,
+    showCancel: Boolean = true,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = body,
         confirmButton = confirm,
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = if (showCancel) {
+            { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        } else {
+            null
+        },
         containerColor = AnkiPalette.surfaceRaised,
         shape = AnkiShapes.card,
         titleContentColor = MaterialTheme.colorScheme.onSurface,

@@ -4,6 +4,10 @@ import com.anki.companion.data.api.AnkiApiService
 import com.anki.companion.data.api.dto.AccountDeleteRequest
 import com.anki.companion.data.api.dto.AccountDto
 import com.anki.companion.data.api.dto.DeviceDto
+import com.anki.companion.data.api.dto.EmailChangeRequest
+import com.anki.companion.data.api.dto.EmailCodeRequest
+import com.anki.companion.data.api.dto.EmailCodeResult
+import com.anki.companion.data.api.dto.ProfileUpdateRequest
 import com.anki.companion.data.api.dto.PasswordChangeRequest
 import com.anki.companion.data.api.dto.PasswordForgotRequest
 import com.anki.companion.data.api.dto.PasswordResetRequest
@@ -12,7 +16,10 @@ import com.anki.companion.data.api.dto.SignInRequest
 import com.anki.companion.data.api.dto.SignUpRequest
 import com.anki.companion.data.api.dto.WatchCodeRequest
 import com.anki.companion.data.auth.SessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
+import java.io.OutputStream
 import retrofit2.Response
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,6 +61,27 @@ class AccountRepository @Inject constructor(
 
     suspend fun changePassword(current: String, new: String) =
         api.changePassword(PasswordChangeRequest(current, new)).orThrow()
+
+    suspend fun updateName(name: String) = api.updateProfile(ProfileUpdateRequest(name.trim().ifBlank { null })).orThrow()
+
+    suspend fun sendEmailCode() = api.sendEmailCode().orThrow()
+
+    suspend fun changeEmail(newEmail: String, password: String) =
+        api.changeEmail(EmailChangeRequest(newEmail.trim(), password)).orThrow()
+
+    /** Confirms the current email, or finishes moving to a new one — then the stored email follows. */
+    suspend fun verifyEmail(code: String): EmailCodeResult {
+        val result = api.verifyEmail(EmailCodeRequest(code.trim()))
+        session.updateEmail(result.email)
+        return result
+    }
+
+    suspend fun signOutOtherDevices() = api.signOutOtherDevices().orThrow()
+
+    /** Streams the export into [target] without holding it in memory. */
+    suspend fun exportData(target: OutputStream) = withContext(Dispatchers.IO) {
+        api.exportData().use { body -> body.byteStream().use { it.copyTo(target) } }
+    }
 
     suspend fun deleteAccount(password: String) {
         api.deleteAccount(AccountDeleteRequest(password)).orThrow()
