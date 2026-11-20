@@ -16,17 +16,17 @@
    * shows progress per subject: three counts and three short lists, no graph.
    */
   :root {
-    --ink: #14213d;
-    --surface: #1c2c4d;
-    --raised: #25365a;
-    --on-ink: #f4ede0;
-    --muted: #b3afa6;
-    --track: #2f4068;
+    --ink: #0b0b10;
+    --surface: #16161d;
+    --raised: #1f1f28;
+    --on-ink: #f4f4f8;
+    --muted: #a3a2b3;
+    --track: #2a2a35;
     --hairline: rgba(255, 255, 255, 0.10);
-    --accent: #ff6b5b;
-    --violet-soft: #ffa99f;
+    --accent: #8b7cf6;
+    --violet-soft: #b9aef9;
     --success: #6fcf8b;
-    --danger: #f0606a;
+    --danger: #f0717a;
   }
   * { box-sizing: border-box; }
   body {
@@ -125,7 +125,7 @@
      up, and achievements. Colour is reserved for what has been earned — anything not yet earned is
      grey, so colour on this page always means "you did this". */
   :root {
-    --out: #3a4b70; --out-core: #2f4068;
+    --out: #383845; --out-core: #2a2a35;
     --ember: #ff8a3d; --ember-core: #ffd29a;
     --blaze: #8b7cf6; --blaze-core: #d6cffd;
     --gold: #f2c14e; --gold-core: #fff1c4;
@@ -179,8 +179,8 @@
 
   .strip { display: grid; grid-template-columns: repeat(7, 18px); gap: 5px; margin-top: 8px; }
   .cell { width: 18px; height: 18px; border-radius: 5px; }
-  .cell.studied-1 { background: #993f37; }
-  .cell.studied-2 { background: #cc5649; }
+  .cell.studied-1 { background: #3b3470; }
+  .cell.studied-2 { background: #5a4cb0; }
   .cell.studied-3 { background: var(--accent); }
   .cell.rested { box-shadow: inset 0 0 0 1.5px rgba(255, 169, 159, 0.55); }
   .cell.repaired { box-shadow: inset 0 0 0 1.5px rgba(255, 138, 61, 0.75); }
@@ -191,7 +191,7 @@
 
   .level-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .level-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .level-num { width: 38px; height: 38px; border-radius: 12px; background: rgba(255, 107, 91, 0.16); color: var(--violet-soft); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; }
+  .level-num { width: 38px; height: 38px; border-radius: 12px; background: rgba(139, 124, 246, 0.16); color: var(--violet-soft); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; }
   .xp { font-size: 14px; font-weight: 500; color: var(--violet-soft); font-variant-numeric: tabular-nums; }
 
   .section-head { display: flex; justify-content: space-between; align-items: baseline; }

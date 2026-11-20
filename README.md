@@ -1249,3 +1249,23 @@ then `./gradlew :app:bundleRelease -PankiVersionCode=N -PankiVersionName=1.0.N` 
 - **No Sign in with Google.** It needs an OAuth client in Google Cloud for the final package name
   and signing key, so it waits for the rename.
 - Throttles are in memory, per API process (unchanged).
+
+## Back to near-black and violet, refined
+
+The navy, cream and coral trial is undone: the phone, the watch, the web dashboard, the sign-in card,
+the upload page and the public pages are near-black with the violet #8B7CF6 accent again, as before
+it. Refined on the way back rather than restored byte for byte:
+
+- The neutrals carry a faint cool cast (ink #0B0B10, card #16161D, raised #1F1F28) so the greys
+  share the violet's temperature instead of sitting beside it as unrelated grey.
+- Secondary text is brighter: #A3A2B3 is 7.2:1 on a card (was 6.5:1).
+- The week strip's studied days are solid violet steps (#3B3470 / #5A4CB0 / #8B7CF6), kept from the
+  coral trial's lesson that a faded accent over a dark ground turns muddy.
+- Danger is #F0717A (6.3:1 on a card); primary buttons keep near-black labels on violet (5.9:1).
+- The phone's launcher icon lost its leftover blue (#86B6EF on #104281) and now matches the watch's
+  violet on near-black.
+
+### Known limitations
+
+- Seen on the watch through the render tests and on the web in a browser; the phone screens were
+  compiled but not seen, as no phone was attached.

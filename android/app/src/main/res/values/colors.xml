@@ -1,10 +1,10 @@
 <resources>
     <!-- The launcher icon's ground. Kept as-is; the icon is not part of this restyle. -->
-    <color name="ic_launcher_background">#104281</color>
+    <color name="ic_launcher_background">#0B0B10</color>
 
     <!-- Mirrors presentation/theme/Color.kt's Ink. Used by the launch theme so the window is
          already the app's background before Compose draws its first frame — otherwise the app
          opens with a white flash, which is the cheapest possible way to look unfinished. -->
-    <color name="anki_ink">#FF14213D</color>
-    <color name="anki_on_ink">#FFF4EDE0</color>
+    <color name="anki_ink">#FF0B0B10</color>
+    <color name="anki_on_ink">#FFF4F4F8</color>
 </resources>

@@ -9,18 +9,18 @@ import androidx.wear.compose.material.Colors
  * values, which read as calmer and more premium (Linear / Nothing OS) without any gradient, shadow
  * or effect. Dark-first: watches are worn in all light and OLED black costs no battery. */
 
-// Near-black, not #000000 — a hair of warmth reads softer than a void.
-private val Ink = Color(0xFF14213D)
-private val Surface = Color(0xFF1C2C4D) // cards: elevation by colour, never by shadow
-private val OnInk = Color(0xFFF4EDE0) // primary text
-private val Muted = Color(0xFFB3AFA6) // secondary text / metadata
+// Near-black, not #000000, with a faint cool cast so the greys share the violet's temperature.
+private val Ink = Color(0xFF0B0B10)
+private val Surface = Color(0xFF16161D) // cards: elevation by colour, never by shadow
+private val OnInk = Color(0xFFF4F4F8) // primary text
+private val Muted = Color(0xFFA3A2B3) // secondary text / metadata
 
 // The one accent. Deep, legible violet — attention, never decoration.
-private val Purple = Color(0xFFFF6B5B)
-private val PurpleDeep = Color(0xFFE5503F)
-private val OnPurple = Color(0xFF14213D)
+private val Purple = Color(0xFF8B7CF6)
+private val PurpleDeep = Color(0xFF6C5CE0)
+private val OnPurple = Color(0xFF0B0B10)
 
-private val Danger = Color(0xFFF0606A)
+private val Danger = Color(0xFFF0717A)
 
 /** Tokens the Material `Colors` roles can't express, kept here so no screen invents a colour.
  *
@@ -33,17 +33,17 @@ object AnkiPalette {
     val surface = Surface
 
     /** A second step, for content nested inside a card (display equations, badges). */
-    val surfaceRaised = Color(0xFF25365A)
+    val surfaceRaised = Color(0xFF1F1F28)
 
     /** The pressed-state wash: purple at low alpha, so feedback is felt, not announced. */
     val pressedTint = Purple.copy(alpha = 0.12f)
 
     /** Soft violet — the secondary accent. Used where purple would be too loud but neutral would
      * lose the identity: the filled part of a progress track, a selected badge. */
-    val violetSoft = Color(0xFFFFA99F)
+    val violetSoft = Color(0xFFB9AEF9)
 
     /** The unfilled part of a progress track. Visible against the card, quiet against the eye. */
-    val track = Color(0xFF2F4068)
+    val track = Color(0xFF2A2A35)
 
     /** Completion — "done for today", a learned concept. Same value as the phone app's, so the two
      * palettes stay identical; it was missing here until the streak needed it. */
@@ -51,19 +51,19 @@ object AnkiPalette {
 
     /** Skeleton placeholder blocks while content loads. Between surface and track: present enough
      * to show the shape of what's coming, quiet enough not to read as content. */
-    val skeleton = Color(0xFF22324F)
+    val skeleton = Color(0xFF202029)
 
     /** The fill of every non-primary button.
      *
-     * Deliberately much lighter than the card surface. Buttons used to share `Surface` (#1C2C4D),
+     * Deliberately much lighter than the card surface. Buttons used to share `Surface` (#16161D),
      * which is 1.10:1 against the screen — a button you could barely locate. This is 1.56:1
      * against the screen, so it reads as a solid, tappable object on a wrist in daylight, while
      * white text on it is 11.5:1, well past the 7:1 enhanced-contrast bar. */
-    val buttonSurface = Color(0xFF2F4270)
+    val buttonSurface = Color(0xFF33333F)
 
     /** A hairline around secondary buttons, so their edge holds even when the screen is dimmed
      * or viewed at an angle — the two conditions a watch is actually read in. */
-    val buttonBorder = Color(0xFF4A5D86)
+    val buttonBorder = Color(0xFF4B4A5A)
 
     /** Button label colour. Pure-ish white rather than OnInk's softened tone: a label is read in
      * a glance, not studied, so it gets the maximum contrast the palette offers. */
@@ -75,11 +75,11 @@ object AnkiPalette {
  * Colour here means EARNED: the flame is grey until there is a streak.
  */
 object GamePalette {
-    val flameOut = Color(0xFF3A4B70)
-    val flameOutCore = Color(0xFF2F4068)
+    val flameOut = Color(0xFF383845)
+    val flameOutCore = Color(0xFF2A2A35)
     val ember = Color(0xFFFF8A3D)
     val emberCore = Color(0xFFFFD29A)
-    val blaze = Color(0xFFFF6B5B)
+    val blaze = Purple
     val blazeCore = Color(0xFFD6CFFD)
     val gold = Color(0xFFF2C14E)
     val goldCore = Color(0xFFFFF1C4)
@@ -89,11 +89,11 @@ object GamePalette {
     val bronze = Color(0xFFD08C5B)
     val silver = Color(0xFFC9CCD6)
 
-    /** Studied days in the week strip, by how much was studied. Coral darkened, not faded: coral at
-     * low opacity over navy turns a muddy mauve, while a darker coral stays recognisably coral. */
-    val studiedLight = Color(0xFF993F37)
-    val studiedMid = Color(0xFFCC5649)
-    val studiedFull = Color(0xFFFF6B5B)
+    /** Studied days in the week strip, by how much was studied. Solid steps of violet rather than
+     * violet at low opacity, which goes grey and muddy over the dark ground. */
+    val studiedLight = Color(0xFF3B3470)
+    val studiedMid = Color(0xFF5A4CB0)
+    val studiedFull = Color(0xFF8B7CF6)
 
     fun flame(tier: String): Pair<Color, Color> = when (tier) {
         "ember" -> ember to emberCore

@@ -35,14 +35,14 @@
   };
 
   var C = {
-    page: "var(--ink, var(--page, #14213d))",
-    card: "var(--surface, var(--surface-1, #1c2c4d))",
-    text: "var(--on-ink, var(--text-primary, #f4ede0))",
-    muted: "var(--muted, var(--text-muted, #b3afa6))",
-    field: "var(--raised, var(--page, #25365a))",
+    page: "var(--ink, var(--page, #0b0b10))",
+    card: "var(--surface, var(--surface-1, #16161d))",
+    text: "var(--on-ink, var(--text-primary, #f4f4f8))",
+    muted: "var(--muted, var(--text-muted, #a3a2b3))",
+    field: "var(--raised, var(--page, #1f1f28))",
     line: "var(--hairline, var(--border, rgba(255,255,255,0.1)))",
-    accent: "var(--accent, #ff6b5b)",
-    danger: "var(--danger, var(--status-critical, #f0606a))",
+    accent: "var(--accent, #8b7cf6)",
+    danger: "var(--danger, var(--status-critical, #f0717a))",
   };
 
   function node(tag, style, attrs) {
