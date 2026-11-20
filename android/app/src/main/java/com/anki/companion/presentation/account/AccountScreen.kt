@@ -110,16 +110,18 @@ fun AccountScreen(viewModel: AccountViewModel = hiltViewModel()) {
                         AnkiCard {
                             Text("Confirm your email", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "We sent a 6-digit code to ${account.email}. Confirming means you can always get back in if you forget your password.",
+                                "Confirm ${account.email} with a 6-digit code, so you can always get back in if you forget your password.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(AnkiSpacing.inner))
                             Row(horizontalArrangement = Arrangement.spacedBy(AnkiSpacing.between)) {
-                                Button(onClick = { viewModel.confirmEmail(resend = false) }, shape = AnkiShapes.button) {
-                                    Text("Enter code")
+                                // Sending first is the common path: an account made before confirmation
+                                // existed never got a code, and a code from sign-up may have expired.
+                                Button(onClick = { viewModel.confirmEmail(resend = true) }, shape = AnkiShapes.button) {
+                                    Text("Send code")
                                 }
-                                TextButton(onClick = { viewModel.confirmEmail(resend = true) }) { Text("Send a new code") }
+                                TextButton(onClick = { viewModel.confirmEmail(resend = false) }) { Text("I have a code") }
                             }
                         }
                     }

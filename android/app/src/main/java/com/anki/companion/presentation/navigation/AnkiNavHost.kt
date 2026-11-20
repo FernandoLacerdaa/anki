@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -146,7 +147,10 @@ private fun AnkiTabBar(currentRoute: String?, onSelect: (String) -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = AnkiSpacing.inner, bottom = AnkiSpacing.between),
+                .padding(top = AnkiSpacing.inner, bottom = AnkiSpacing.between)
+                // Android 15+ draws apps under the system navigation bar; the bar's background
+                // runs underneath it, while the tabs stay above it, clear of the gesture handle.
+                .navigationBarsPadding(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             TABS.forEach { tab ->

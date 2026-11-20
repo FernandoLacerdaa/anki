@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -74,7 +74,8 @@ fun SignInScreen(viewModel: SignInViewModel = hiltViewModel()) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .imePadding()
+            // Clear of the status bar, the navigation bar and the keyboard (Android 15+ edge to edge).
+            .safeDrawingPadding()
             .padding(horizontal = AnkiSpacing.screenHorizontal, vertical = AnkiSpacing.screenCentered),
         verticalArrangement = Arrangement.spacedBy(AnkiSpacing.between),
     ) {
