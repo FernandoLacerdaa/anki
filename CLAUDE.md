@@ -232,9 +232,10 @@ thread needs the same treatment.
   instantly; a background task purges everything in one transaction that rolls back on failure, so a
   crash leaves the space marked-deleted-and-retryable, never half-gone.
 - **Docs**: `docs/` holds the three canonical design docs (design-doc, knowledge-engine-design,
-  intelligence-layer-design). The ~12 loose root markdown files (`OPUS.md`, `CORRECT.MD`,
-  `IMPROVEMENTS.MD`, `FEATURES.MD`, `STEP2..STEP4*`, `DESIGN.MD`, `WATCH_DESING.MD`) are historical
-  task briefs that code comments cite by name — useful for intent, not current state.
-- **README.md is the changelog of record**, organized by the brief that produced each pass, and each
+  intelligence-layer-design). The old root task briefs (`OPUS.md`, `FEATURES.MD`, `IMPROVEMENTS.MD`,
+  `NEW_STRUCTURE.MD`, `STEP2..STEP4*`, …) that code comments cite by name were removed from the tree;
+  read them from git history (`git log --all -- <name>`) when a comment's intent is unclear.
+- **README.md is the public project page** (for people discovering the repo); keep it short.
+- **`docs/CHANGELOG.md` is the changelog of record**, organized by the brief that produced each pass, and each
   section ends with an explicit "known limitations" list. This project's standard is to state gaps
   rather than hide them — when you leave something unverified, say so there in the same style.
