@@ -43,3 +43,8 @@ wearos/.cxx/
 
 # Browser automation output (screenshots, console logs) — never part of the product
 .playwright-mcp/
+
+# Local notes and tool settings
+CLAUDE.md
+.claude/
+docs/CHANGELOG.md

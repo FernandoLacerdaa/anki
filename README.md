@@ -131,6 +131,4 @@ cd wearos  && ./gradlew :app:assembleDebug -PankiBaseUrl=http://<your-lan-ip>:80
 ## Status
 
 I use it for my own studies. The backend is the most mature part; the phone and watch apps are getting
-close to a first public release. Design notes are in [`docs/`](docs/), and
-[`docs/CHANGELOG.md`](docs/CHANGELOG.md) records how the project evolved, including what is still
-unverified at each step.
+close to a first public release. Design notes are in [`docs/`](docs/).
